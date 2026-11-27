@@ -1,6 +1,1 @@
-"""Jarvis dashboard. Importing this package does not load Qt; call run()."""
-
-
-def run(with_core=True):
-    from .window import run as go
-    return go(with_core)
+"""Dashboard pages, theme and widgets. The globe screen builds a hidden Dashboard as its engine. Importing this package does not load Qt."""

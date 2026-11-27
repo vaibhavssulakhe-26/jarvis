@@ -189,3 +189,38 @@ def search(query, limit=8, features=None):
             scored.append((-(s - (0.05 if not f.available else 0)), GROUP_ORDER[f.group], f.title.lower(), f))
     scored.sort(key=lambda x: x[:3])
     return [x[3] for x in scored[:limit]]
+
+
+# tags the quick-bar offers after "@": (tag, what it does, words put in front of the message, tool that must exist)
+MODES = (
+    ("advanced", "Use the cloud for this message", "use advanced ", None),
+    ("notes", "Search my notes", "search my notes for ", "search_docs"),
+    ("model", "Design a 3D model", "make a 3D model of ", "make_model"),
+    ("holo", "Show a model on the hologram", "show ", "show_model"),
+)
+
+
+def modes():
+    """(tag, title, prefix, available, why) for each @ mode. A mode is available when its tool is registered; advanced follows the offline setting."""
+    from .actions import tools
+    out = []
+    for tag, title, prefix, tool in MODES:
+        if tool is None:
+            ok = not config.offline()
+            why = "" if ok else "the cloud is switched off in offline mode"
+        else:
+            ok = tool in tools.TOOLS
+            why = "" if ok else "this tool is not available"
+        out.append((tag, title, prefix, ok, why))
+    return out
+
+
+def expand_mode(text):
+    """'@notes physics' becomes 'search my notes for physics'; text without a leading known tag is returned as it was."""
+    m = re.match(r"\s*@(\w+)\s*(.*)", str(text), re.S)
+    if not m:
+        return text
+    for tag, _title, prefix, ok, _why in modes():
+        if tag == m.group(1).lower() and ok:
+            return prefix + m.group(2)
+    return text

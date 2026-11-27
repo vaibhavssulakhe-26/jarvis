@@ -737,16 +737,16 @@ check("Quit kills child processes", proc.poll() is not None and not procs.alive(
 check("the window stops listening to events after quit", win._listener not in window.events.listeners)
 
 # headless mode still exists
-with mock.patch("jarvis.ui.dashboard.run") as dash, mock.patch.object(core, "start"), mock.patch.object(core, "listen") as listen, \
+with mock.patch("jarvis.ui.quickbar.run") as quick, mock.patch("jarvis.ui.shell.run") as full, mock.patch.object(core, "start"), mock.patch.object(core, "listen") as listen, \
         mock.patch.object(sys, "argv", ["jarvis", "--no-ui"]):
     core.main()
-check("--no-ui keeps the old headless mode", listen.called and not dash.called)
-with mock.patch("jarvis.ui.dashboard.run") as dash, mock.patch("jarvis.ui.shell.run") as new, mock.patch.object(sys, "argv", ["jarvis"]):
+check("--no-ui keeps the old headless mode", listen.called and not quick.called and not full.called)
+with mock.patch("jarvis.ui.quickbar.run") as quick, mock.patch("jarvis.ui.shell.run") as full, mock.patch.object(sys, "argv", ["jarvis"]):
     core.main()
-check("without flags the new window opens first", new.called and not dash.called)
-with mock.patch("jarvis.ui.dashboard.run") as dash, mock.patch("jarvis.ui.shell.run") as new, mock.patch.object(sys, "argv", ["jarvis", "--classic"]):
+check("without flags the quick-bar opens first", quick.called and not full.called)
+with mock.patch("jarvis.ui.quickbar.run") as quick, mock.patch("jarvis.ui.shell.run") as full, mock.patch.object(sys, "argv", ["jarvis", "--full"]):
     core.main()
-check("--classic keeps the dashboard reachable", dash.called and not new.called)
+check("--full opens the globe screen", full.called and not quick.called)
 
 check("no exception reached the Qt event loop", not problems, "".join(problems)[-500:])
 sys.exit(1 if bad else 0)

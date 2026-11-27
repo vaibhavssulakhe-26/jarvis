@@ -46,11 +46,8 @@ A personal voice assistant that runs locally on Linux. Talk to it, it listens, t
   bubbles (Settings, Notes, Home, Chat, Web Search, Media, Stats); Home, scroll up or Esc comes back. A small panel at the bottom always shows state, microphone,
   connection and brain (local or advanced). Ctrl+K (or the search icon) opens a palette over every feature, setting and tool: "change assistant voice", "delete memory".
   Tab and the arrow keys work everywhere. Move the mouse over the globe: it tilts, a light follows the pointer, stars drift away and a faint trail follows; a click ripples and dragging spins the globe. The bubbles travel slowly round the centre.
-  Reduced motion and low power are in Settings and the palette. `--classic` opens the previous dashboard.
-- Classic dashboard (`python -m jarvis.main --classic`): a dark glass HUD (icon rail with Home, Chat, Activity, Media, Code, Notes, Study, Web, Stats, Settings; a particle orb
-  that reacts to listening, thinking and speaking; gauges, a live feed, a today card, provider status, a memory graph of notes). The voice loop
-  runs in a background thread, so everything can also be typed and the window works with the mic off. `--no-ui` is the old headless mode,
-  `--text` is typed-only in the terminal. Close hides to the tray; Quit stops mpv, the browser and child processes.
+  Reduced motion and low power are in Settings and the palette.
+- Quick-bar (default, `python -m jarvis.main`): a small window with a text box, a mic button, a status line and the last reply; type `@` for modes (advanced, notes, model, holo). `--full` opens the globe screen, as does the Expand button.
 - Home shows system gauges, provider cards with last latency, memory, a large core with the J.A.R.V.I.S title, a live feed, active agents,
   a mission timeline and a voice waveform strip. The window size is remembered. Below 1 GB free memory a LOW RAM chip appears and low power is on.
 - Themes: Ice (default, cyan with violet), Cyan, Amber (amber with red), Green, Red, Purple, Pink, White or a custom hue (Settings), by the top bar button, or by voice: "change theme to red",

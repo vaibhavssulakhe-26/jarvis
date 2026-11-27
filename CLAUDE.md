@@ -342,7 +342,7 @@ the `@tool` decorator; modules with their own tools are imported at the bottom o
   (sizes come from `note_models`, which reads Ollama's own parameter counts), `num_ctx` 2048 (4096 for a 3B model with room), `keep_alive` 5m, one request at a time (`_ollama_lock`), other
   loaded models are unloaded first. `brain.local_status()` and doctor show model, free memory and whether it fits. `scripts/local_first_check.py` covers every path with fake providers.
 
-- New window (phase 2): `jarvis/ui/shell.py` is the default window; `--classic` opens `ui/dashboard/window.py` as before. The shell builds a hidden classic `Dashboard` as its engine (events, tray,
+- New window (phase 2): `jarvis/ui/quickbar.py` is the default window (see Quick-bar); `jarvis/ui/shell.py` is the globe screen, opened by `--full` or the Expand button. The shell builds a hidden classic `Dashboard` as its engine (events, tray,
   quit, theme, the `Clock`) and re-parents its ten pages (all but Home) into `Destination`, which adds a Back and Home bar inside a scroll area. `shell.run` is `window.run(make=Shell)`.
   `ui/design.py` has the tokens (colour, `SPACE`, `RADIUS`, `MOTION`), `contrast_pairs` (all at least 4.5, asserted), `readable` (lifts any user accent), the cached `backdrop` and `glass`,
   and `budget(low, reduced)`: normal 30 fps, 300 particles, 1100 globe points; low power 15 fps, 80 particles, 420 points; reduced motion also stops drift, parallax and transitions.
@@ -398,7 +398,7 @@ the `@tool` decorator; modules with their own tools are imported at the bottom o
 - Reply language (replaces the older `reply_hint` rules): `lang.reply_setting()` is the saved choice ('en', 'hi', 'kn' or None for automatic) in `data/settings.json` under `"language"` (`set_reply` writes it, a restart reads it;
   before this it lived only in `lang._session`, in memory). `lang.reply_language(text)` is the saved choice, else the script of the current message, so English is the default and Hindi or Kannada only when the message is in that
   script. `lang.reply_hint(text)` is exactly "Reply in <Language> only, short." and is in every prompt (`chat_system`, `quality_system`, `cloud_system`, `local.short_system`). `local.compact` drops history in any other script so an old
-  Hindi conversation cannot pull the model back. `lang.label()` ("English (auto)", "English", "Hindi", "Kannada") shows in the classic pill (`REPLY ...`), the new bottom panel and Settings, Customization (Reply language).
+  Hindi conversation cannot pull the model back. `lang.label()` ("English (auto)", "English", "Hindi", "Kannada") shows in the pill (`REPLY ...`), the new bottom panel and Settings, Customization (Reply language).
   Direct commands (`main.DIRECT` first entries, `main.fuzzy` for typos): "speak/talk/reply/respond/answer/write in english|hindi|kannada", "switch to ...", "english only", "speak english"; they run `set_language` (mode reply),
   which saves and answers with `lang.confirmation` in that language. `tools.COMPLAINT` (in `small_talk`): "i didnt ask time", "that is not what i asked", "i said ..." are conversation, never tool requests.
 - Local turns: `local.record_turn` / `recent_turns` / `average_first_word` keep the last 10 turns (numbers only) in `data/local-turns.json`; the Stats page shows the average first word over those that produced one.
@@ -430,3 +430,8 @@ the `@tool` decorator; modules with their own tools are imported at the bottom o
   is base64 WAV (24 kHz mono 16-bit). `GEMINI_TTS_MODEL` (default `gemini-3.8-flash-lite-tts`). 8 s total timeout, any error falls back to Piper for that sentence with one Activity line; HTTP 429 or a limit stops it for the day
   and says so once. Short phrases (60 characters) are cached in the runtime dir. Counts in data/tts-usage.json (never text); Stats shows `tts_today`; Doctor `tts engine`. The key is read from .env and appears nowhere.
   `scripts/voice_pipeline_check.py` (fakes only; `scripts/voice_check.py` is the older voice lister).
+
+- Quick-bar: `ui/quickbar.py` (`QuickBar`, default for `python -m jarvis.main`; `--full` runs `shell.run`, `--help` prints `core.main.HELP` and starts nothing). 480x150 normal window, no always-on-top; `Handle` drags with `startSystemMove`.
+  States come from `status.Snapshot` through `resolve` (idle mic off, waiting for wake word, listening to you, thinking, speaking, muted), each with its own shape and text. The mic button sets `paused` in the state file. Replies arrive on the event bus (`stream` sentence by
+  sentence via `speech.split`, `jarvis`, `tier` for the ADVANCED badge, `sys` error lines for the failure reason). `@` tags come from `features.MODES` / `modes()` (availability from the tool table) and `expand_mode` turns `@advanced` into "use advanced", so the advanced budget applies unchanged.
+  Expand and Settings build `shell.Shell` once (`Shell.on_leave` brings the bar back). `first_run_problem` gives one plain line when there is no key and no local model. `scripts/quickbar_check.py`.

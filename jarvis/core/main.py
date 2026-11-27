@@ -890,14 +890,27 @@ def utf8_streams():
             pass
 
 
+HELP = """usage: python -m jarvis.main [option]
+
+  (no option)  open the quick-bar, a small window with a text box and a mic button
+  --full       open the globe screen directly
+  --text       type commands in the terminal instead of speaking
+  --no-ui      run without a window (voice only)
+  --help       show this text
+"""
+
+
 def main():
+    if "--help" in sys.argv or "-h" in sys.argv:
+        print(HELP)
+        return
     utf8_streams()
     if "--text" not in sys.argv and "--no-ui" not in sys.argv:
-        if "--classic" in sys.argv:
-            from ..ui import dashboard
-            return dashboard.run()
-        from ..ui import shell
-        return shell.run()
+        if "--full" in sys.argv:
+            from ..ui import shell
+            return shell.run()
+        from ..ui import quickbar
+        return quickbar.run()
     start()
     if "--text" in sys.argv:
         print("text mode: type a command, Ctrl+C to stop")

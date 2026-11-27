@@ -1,6 +1,6 @@
 """The new window. The globe screen opens fullscreen with nothing else on it; the bubbles are one scroll below; each bubble opens one of the existing
-dashboard pages with a way back. The classic dashboard still runs underneath as the engine (events, tray, quitting) and as the source of those pages;
-`python -m jarvis.main --classic` shows it as it was."""
+dashboard pages with a way back. The dashboard class still runs underneath as the engine (events, tray, quitting) and as the source of those pages;
+`python -m jarvis.main --full` opens this window directly; the quick-bar's Expand button opens it too."""
 import os
 import traceback
 
@@ -114,6 +114,7 @@ class Shell(QWidget):
         self.state = "idle"
         self.levels = {}
         self.quitting = False
+        self.on_leave = None
         self.where = "globe"
         self.last_bubble = None
         self._veil_anim = None
@@ -390,6 +391,10 @@ class Shell(QWidget):
         tray = self.dash.tray
         if self.quitting:
             ev.accept()
+        elif self.on_leave is not None:
+            ev.ignore()
+            self.hide()
+            self.on_leave()
         elif tray is not None and tray.isVisible():
             ev.ignore()
             self.hide()

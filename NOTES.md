@@ -291,12 +291,12 @@ See "How to test phases 22 to 28" in README.md.
 
 ### Built
 - `jarvis/ui/design.py`, `status.py`, `globe.py`, `bubbles.py`, `stage.py`, `bottom.py`, `cmdk.py`, `shell.py` and `jarvis/features.py`; `scripts/shell_check.py` (about 170 checks, in `ci_checks.txt`).
-- The new window is the default; `--classic` keeps the old dashboard. The ten existing pages (Chat, Activity, Media, Code, Notes, Study, Jobs, Web, Stats, Settings) open inside it unchanged.
+- The globe window opens with `--full` (or the quick-bar's Expand button). The ten existing pages (Chat, Activity, Media, Code, Notes, Study, Jobs, Web, Stats, Settings) open inside it unchanged.
 - Small changes elsewhere: `events.hearing` and two lines in `ears.py`; `reduced_motion` in `themes.DEFAULT_UI`; a Reduced motion checkbox in Settings; `Dashboard` got `reduced`, `on_power`,
-  `set_reduced_motion`, a `make` argument on `window.run`, and its tray "Show" now calls `self.bring_up()` at click time. `dashboard_check` now expects the new window by default and `--classic` for the old one.
+  `set_reduced_motion`, a `make` argument on `window.run`, and its tray "Show" now calls `self.bring_up()` at click time. `dashboard_check` now expects the quick-bar by default and `--full` for the old one.
 
 ### Decisions and limits
-- The classic `Dashboard` is still built (hidden) because it owns events, tray, theme and quitting and the pages need its `Theme` and `Clock`. It goes away when the pages are rebuilt.
+- The `Dashboard` class is still built (hidden) because it owns events, tray, theme and quitting and the pages need its `Theme` and `Clock`. It goes away when the pages are rebuilt.
 - "Listening" means the ears are recording after a wake word, push to talk or a follow-up; waiting for the wake word is "idle". "Offline" means offline mode or every provider's last call failed.
 - Tools in the palette open Chat with a starter phrase and do not run; most need arguments and risky ones (shutdown, delete) must not fire from a keystroke.
 - Unavailable entries: About JARVIS and Accent colour (planned), Study and Jobs while `STUDY` / `JOBS` are off. They are shown greyed, with the reason, and cannot be chosen.
@@ -387,3 +387,14 @@ See "How to test phases 22 to 28" in README.md.
 - How the persona sounds on the real 1B and cloud models (the checks use stand-ins), and whether the jokes are funny rather than just present.
 - Barge-in with real audio: say the wake word or press the talk key while a long reply plays, and confirm silence at once and no self-wake from the speaker.
 - Gemini TTS over a normal conversation: first-audio time (a single sentence took 5.5 s in the confirmation call, so the 8 s limit is close; streaming audio is not used yet), the voice names and the style wording.
+
+
+## Quick-bar (default window)
+### Built
+- `jarvis/ui/quickbar.py` (480x150, normal window, no always-on-top, drag by the title strip), `features.modes()` / `expand_mode()` for the @ picker, `--full` and `--help` in `core/main.py`, `Shell.on_leave`, `scripts/quickbar_check.py`.
+- `--classic` is removed. The `Dashboard` class, its pages, theme and widgets stay: the globe screen uses them as its engine, so only the flag, `dashboard.run()` and the check that tested the flag went.
+
+### Decisions and limits
+- The globe screen is built only when Expand or Settings is first used, so the bar adds almost no memory. Closing the bar quits Jarvis (there is no tray until the globe has been built).
+- Ctrl+K opens the globe screen and its palette; the palette does not fit in the small window.
+- Needs a real screen: window size and look on KDE Wayland, dragging, status dot clarity, mic toggle.

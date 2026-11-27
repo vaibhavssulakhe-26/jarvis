@@ -61,3 +61,4 @@ throttle_check linux
 reply_language_check linux
 brain_limits_check
 voice_pipeline_check
+quickbar_check linux
