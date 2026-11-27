@@ -194,11 +194,11 @@ with mock.patch.object(brain, "_groq_stream", return_value=("streamed", 200)) as
 
 # ---------- first sentence spoken early ----------
 spoken = []
-with mock.patch.object(voice, "speak_part", lambda t: spoken.append(t) or True):
+with mock.patch.object(voice, "speak_part", lambda t, **k: spoken.append(t) or True):
     s = stream.Streamer()
     for piece in ("Sure, here is", " the answer. ", "And then more detail", " follows. "):
         s.feed(piece)
-    check("the first sentence is spoken as soon as it is complete", spoken == ["Sure, here is the answer."] and s.spoken == 1, str(spoken))
+    check("each sentence is spoken as soon as it is complete", spoken == ["Sure, here is the answer.", "And then more detail follows."] and s.spoken == 2, str(spoken))
     spoken.clear()
     s = stream.Streamer()
     s.feed("```python\nprint(1)\n```\nDone.")
@@ -208,7 +208,7 @@ with mock.patch.object(voice._queue, "put", queued.append), mock.patch.object(vo
         mock.patch.object(voice.voices, "current_path", lambda: "x"):
     voice.say("One is here. Two is here. Three is here. Four is here. Five is here.", skip=1, limit=4)
     check("the rest is spoken after the first sentence, up to four", queued and queued[-1][1] == "Two is here. Three is here. Four is here.", str(queued))
-check("normal replies stay at two sentences", speech.shorten("A one. B two. C three.") == "A one. B two.")
+check("normal replies stay at three sentences", speech.shorten("A one. B two. C three. D four.") == "A one. B two. C three.")
 check("quality replies allow four", speech.shorten("A one. B two. C three. D four. E five.", 4) == "A one. B two. C three. D four.")
 
 # ---------- file questions ----------

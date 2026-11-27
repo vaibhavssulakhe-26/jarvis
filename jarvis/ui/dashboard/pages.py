@@ -912,6 +912,7 @@ class Stats(Page):
         used, cap, sent = stats.advanced_today()
         setup = "" if (config.get("GROQ_API_KEY") or config.get("OPENROUTER_API_KEY")) else "   needs setup: no cloud key"
         rows.append(f"{'Advanced':<12} today {sent:>7} tokens, {used:>3} of {cap} calls{setup}")
+        rows.append(stats.tts_today())
         rows.append(f"rate limits hit this session: {brain.LIMITED['count']}")
         self.use.setText("<pre>" + "\n".join(rows) + "</pre>")
         self.local.setText(local_summary())

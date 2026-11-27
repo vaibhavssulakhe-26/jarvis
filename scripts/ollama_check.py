@@ -221,7 +221,7 @@ srv.stop()
 
 # ---- the short chat prompt ----
 config.PET_NAME = "Boss"
-full = [{"role": "system", "content": f"You are {config.ASSISTANT}, a friendly voice companion and a good engineer on the user's Linux laptop. " + "Be accurate. " * 120 + "\nTool categories: a, b, c\nSELF BLOCK"}]
+full = [{"role": "system", "content": f"You are {config.ASSISTANT}, {config.PET_NAME or 'the user'}'s sidekick. " + "Be accurate. " * 120 + "\nTool categories: a, b, c\nSELF BLOCK"}]
 history = []
 for i in range(10):
     history += [{"role": "user", "content": f"question {i} " + "x" * 400}, {"role": "assistant", "content": f"answer {i} " + "y" * 400}]

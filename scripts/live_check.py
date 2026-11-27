@@ -51,7 +51,7 @@ with mock.patch.object(live, "search", lambda q: rows), mock.patch.object(live, 
         mock.patch.object(brain, "ask", lambda *a, **k: ""):
     out = live.live_answer({"query": "weather in Pune"})
 check("without a brain the snippets are used", "31 degrees" in out, out)
-check("the answer is two spoken sentences at most", len(speech.sentences(speech.shorten(out))) <= 2)
+check("the answer is three spoken sentences at most", len(speech.sentences(speech.shorten(out))) <= 3)
 
 # BRAIN=offline never touches a cloud provider
 os.environ["BRAIN"] = "offline"
@@ -132,5 +132,5 @@ os.environ["VOICE_SPEED"] = "1.15"
 check("VOICE_SPEED shortens the phoneme length", voices.length_scale() < 0.82, voices.length_scale())
 os.environ.pop("VOICE_SPEED")
 check("quality ranks high above medium", voices.quality("en_US-x-high") > voices.quality("en_US-x-medium") > voices.quality("en_US-x-low"))
-check("spoken replies keep at most two sentences", speech.shorten("One. Two. Three.") == "One. Two.")
+check("spoken replies keep at most three sentences", speech.shorten("One. Two. Three. Four.") == "One. Two. Three.")
 sys.exit(1 if bad else 0)

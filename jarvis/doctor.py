@@ -137,6 +137,25 @@ def check_voice():
     return item("piper voice", PASS, f"{voices.current_name()} ({Path(path).name})")
 
 
+def check_tts():
+    """The TTS engine, whether GEMINI_API_KEY is set (never the key), and one real test sentence through the engine that would speak."""
+    from .voice import tts, voice
+    info = tts.doctor_lines()
+    head = f"{info['engine']}, GEMINI_API_KEY {info['key']}, cloud voice {info['cloud_voice']}"
+    wav = str(config.runtime_file("doctor_tts.wav"))
+    try:
+        started = time.time()
+        ok, engine = voice.synth("Voice check.", wav, cloud=True)
+    except Exception as e:
+        return item("tts engine", WARN, f"{head}; test could not run ({type(e).__name__})")
+    finally:
+        config.discard(wav)
+    if not ok:
+        return item("tts engine", FAIL, f"{head}; test sentence failed", "python scripts/get_voices.py")
+    note = "" if info["cloud_voice"] == "off" or engine == "Gemini TTS" or tts.load()["engine"] != "gemini_tts" else " (cloud voice did not answer, Piper spoke)"
+    return item("tts engine", PASS if not note else WARN, f"{head}; test sentence spoken by {engine} in {time.time() - started:.1f} s{note}")
+
+
 def check_ram():
     try:
         import psutil
@@ -223,6 +242,7 @@ def run(level=None, skip_mic=False):
         lambda: check_tool("openscad", "sudo dnf install openscad"),
         check_browser,
         check_voice,
+        check_tts,
         check_ram,
         check_venv,
     ):

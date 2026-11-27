@@ -56,7 +56,7 @@ def wait_for(cond, seconds=2.0):
 
 
 patches = [mock.patch.object(voice, "player", lambda: "fakeplayer"), mock.patch.object(voice.subprocess, "Popen", FakeProc),
-           mock.patch.object(voice, "synth", lambda text, path: True), mock.patch.object(voices, "current_path", lambda: Path("v.onnx")),
+           mock.patch.object(voice, "synth", lambda text, path, cloud=False: (True, "Piper")), mock.patch.object(voices, "current_path", lambda: Path("v.onnx")),
            mock.patch.object(voice.events, "emit")]
 for p in patches:
     p.start()

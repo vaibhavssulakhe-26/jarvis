@@ -366,3 +366,24 @@ See "How to test phases 22 to 28" in README.md.
 - Roman Hindi ("kaise ho") counts as English; only Devanagari and Kannada script switch the language by themselves. "Auto" and "never set" are the same thing.
 - "no i said english" and similar corrections are treated as conversation (not as a language command).
 - Needs your real model: whether the 1B model really obeys "Reply in English only, short." (the check uses a stand-in that does); look at the first replies after a restart.
+
+
+## Voice v1 and v2: personality, natural speech, engines
+### Built
+- Persona text and three humour levels (`core/persona.py`), a short tier for the 1B model, the rule-based mood check, humour settings and "Personality uses cloud" (off by default).
+- One sentence splitter shared by the voice and the streamer; number, date, time and money reading; "the link is on screen"; about three sentences spoken with "more" / "go on" for the rest.
+- A speech pipeline with a queue: sentence audio is made while the previous sentence plays; the whole queue (and a streaming reply that is still arriving) counts as speaking for the echo gate; barge-in drops everything, including the rest of a stream.
+- Per-turn Activity line: time to first audio, sentences, engine, tier.
+- `tts.py` with Piper (default) and Gemini TTS (optional), Settings (engine, voice, privacy switch with the warning, Test voice), Stats line, Doctor line, `.env.example` entries.
+### Decisions and limits
+- The Gemini docs now describe the Interactions API, not generateContent with `responseModalities`; I used the documented one and confirmed it with one real call (a fixed test phrase): 24 kHz mono WAV came back in 5.5 s.
+- The docs state no numeric free-tier limits for the TTS models and no usage headers, so the 80 percent warning works from `GEMINI_TTS_DAILY_CALLS` / `GEMINI_TTS_DAILY_CHARS` in `.env` (empty means none); an HTTP 429 stops the cloud voice for the day.
+- The cloud voice only speaks plain chat replies. Tool results (volume, reminders, status), notes, files, memory, email and briefings use Piper, so the voice changes between a chat answer and a command result. This is the safe side of the privacy rule.
+- A reply built with remembered facts in the prompt is treated as private and also stays on Piper.
+- Hindi and Kannada stay on the existing path; `GEMINI_TTS_LANGS=en,hi` is there to try Gemini for them (the docs list both). The 3 sentence limit and the `more` word apply to every language.
+- A single word like "more" needs the wake word unless Jarvis just asked a question, because the listening gate drops under three words.
+- The saved profile personality value stays "friendly" (now labelled "Friendly, witty"), so nothing in settings.json had to change.
+### Needs your real mic, speakers or key
+- How the persona sounds on the real 1B and cloud models (the checks use stand-ins), and whether the jokes are funny rather than just present.
+- Barge-in with real audio: say the wake word or press the talk key while a long reply plays, and confirm silence at once and no self-wake from the speaker.
+- Gemini TTS over a normal conversation: first-audio time (a single sentence took 5.5 s in the confirmation call, so the 8 s limit is close; streaming audio is not used yet), the voice names and the style wording.

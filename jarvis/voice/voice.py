@@ -14,16 +14,32 @@ from contextlib import contextmanager
 from .. import platform
 from ..actions import events
 from ..core import config, lang, state
-from . import speech, voices
+from . import speech, tts, voices
 
 SPEAKING = threading.Event()
 LAST = [""]
 SAID = [0]  # how many lines have been said, so a caller can tell whether a command said anything new
 _queue = queue.Queue()
+_ready = queue.Queue(maxsize=2)
+_hold = [0]
 _voice = [None, None]
 _gen = [0]
 _proc = [None]
 Full = speech.Full
+
+MORE = []
+TAIL_SECONDS = 0.35
+FILES = 4
+_turn = {"t0": None, "first": None, "n": 0, "engines": [], "tier": "", "logged": True}
+_tier = [""]
+
+
+class Spoken(str):
+    """Text queued for speech. `cloud` is the caller's word that it is plain conversation, which the cloud voice may speak (see tts.allowed)."""
+    cloud = False
+
+
+events.listeners.append(lambda kind, value: _tier.__setitem__(0, value) if kind == "tier" else None)
 
 PRONOUNCE = [(r"\bVibe\b", "Vyb"), (r"\bVibeo\b", "Vybee")]
 _player = []
@@ -58,8 +74,8 @@ def _load(path=None):
     return _voice[0]
 
 
-def synth(text, wav_path):
-    """Write text as speech to wav_path. Returns True on success."""
+def piper_synth(text, wav_path):
+    """Write text as speech to wav_path with Piper. Returns True on success."""
     path = voices.path_for(text)
     try:
         voice = _load(path)
@@ -79,6 +95,13 @@ def synth(text, wav_path):
         return r.returncode == 0
     except OSError:
         return False
+
+
+def synth(text, wav_path, cloud=False):
+    """Speech for one sentence in wav_path. Returns (ok, engine name). The cloud voice is tried only when tts.allowed says so; any failure falls back to Piper."""
+    if tts.allowed(str(text), cloud) and tts.cloud_wav(str(text), wav_path):
+        return True, tts.engine_name(True)
+    return piper_synth(text, wav_path), tts.engine_name(False)
 
 
 def player():
@@ -124,71 +147,143 @@ def play(wav_path, gen):
     return True
 
 
-def stop():
-    """Cut the speech now and drop what is queued. Harmless when nothing is playing; True if something was cut."""
-    was = SPEAKING.is_set() or not _queue.empty()
-    _gen[0] += 1
+def generation():
+    return _gen[0]
+
+
+def busy():
+    """True while anything is queued, being made, waiting to play, playing, or held open by a reply that is still streaming in. The echo gate and the
+    microphone treat all of it as Jarvis speaking."""
+    return bool(_queue.unfinished_tasks or _ready.unfinished_tasks or _hold[0])
+
+
+def _refresh():
+    if busy():
+        if not SPEAKING.is_set():
+            SPEAKING.set()
+            state.update(activity="speaking", activity_at=time.time())
+    elif SPEAKING.is_set():
+        SPEAKING.clear()
+        state.update(activity="idle", activity_at=time.time())
+
+
+def hold():
+    """A streamed reply has started speaking and more sentences may follow: stay 'speaking' through any gap between them."""
+    _hold[0] += 1
+    _refresh()
+
+
+def release():
+    _hold[0] = max(0, _hold[0] - 1)
+    _refresh()
+
+
+def _drain(q):
+    n = 0
     while True:
         try:
-            _queue.get_nowait()
+            q.get_nowait()
         except queue.Empty:
-            break
+            return n
+        q.task_done()
+        n += 1
+
+
+def stop():
+    """Cut the speech now and drop everything queued, made or held. Harmless when nothing is playing; True if something was cut."""
+    was = busy()
+    _gen[0] += 1
+    _drain(_queue)
+    _drain(_ready)
+    _hold[0] = 0
+    MORE.clear()
     proc = _proc[0]
     if proc is not None and proc.poll() is None:
         proc.kill()
+    _refresh()
     return was
 
 
-def _speak(parts, wav, gen):
-    """Speak sentence by sentence. The first one starts as soon as it is synthesised; the next is made while it plays."""
-    spare = wav.replace(".wav", "_next.wav")
-    atexit.register(config.discard, spare)
-    ready = {}
-
-    def make(i, path):
-        ready[i] = synth(parts[i], path)
-
-    maker = None
-    current = wav
-    make(0, current)
-    for i in range(len(parts)):
-        if gen != _gen[0]:
-            break
-        following = spare if current == wav else wav
-        if i + 1 < len(parts):
-            maker = threading.Thread(target=make, args=(i + 1, following), daemon=True)
-            maker.start()
-        if ready.get(i):
-            play(current, gen)
-        if maker is not None:
-            maker.join()
-            maker = None
-        current = following
+def turn_begin():
+    """A new request: the clock for 'time to first audio' starts now."""
+    _turn.update(t0=time.time(), first=None, n=0, engines=[], logged=False)
+    _tier[0] = ""
 
 
-def _worker():
-    wav = str(config.runtime_file(f"say_{os.getpid()}.wav"))
-    atexit.register(config.discard, wav)
+def _note_enqueued():
+    if _turn["t0"] is None or _turn["logged"]:
+        _turn.update(t0=time.time(), first=None, n=0, engines=[], logged=False)
+
+
+def _report():
+    """One Activity line for a turn that was spoken: time to first audio, sentences, engine and tier."""
+    if _turn["logged"] or not _turn["n"]:
+        return
+    _turn["logged"] = True
+    first = _turn["first"]
+    events.emit("sys", "Voice: " + (f"first audio {first:.1f} s after the request, " if first is not None else "") + f"{_turn['n']} sentence{'s' if _turn['n'] != 1 else ''}, "
+                + (" and ".join(dict.fromkeys(_turn["engines"])) or "no engine") + (", " + _tier[0] if _tier[0] else ""))
+
+
+def _paths():
+    base = config.runtime_file(f"say_{os.getpid()}.wav")
+    paths = [str(base).replace(".wav", f"_{i}.wav") for i in range(FILES)]
+    for p in paths:
+        atexit.register(config.discard, p)
+    return paths
+
+
+def _synth_worker():
+    """Takes queued text, splits it into sentences and makes each one's audio, up to two ahead of the one playing."""
+    paths, n = _paths(), 0
     while True:
         gen, text = _queue.get()
-        if gen == _gen[0]:
-            SPEAKING.set()
-            state.update(activity="speaking", activity_at=time.time())
         try:
-            parts = speech.sentences(pronounce(text)) if gen == _gen[0] else ()
-            if parts:
-                _speak(parts, wav, gen)
+            cloud = bool(getattr(text, "cloud", False))
+            parts = speech.sentences(pronounce(str(text))) if gen == _gen[0] else ()
+            for part in parts:
+                if gen != _gen[0]:
+                    break
+                path = paths[n % FILES]
+                n += 1
+                try:
+                    ok, engine = synth(part, path, cloud)
+                except Exception as e:
+                    print(f"  (voice error: {type(e).__name__})")
+                    ok, engine = False, "Piper"
+                if gen != _gen[0]:
+                    break
+                _ready.put((gen, path if ok else None, part, engine))
         except Exception as e:
             print(f"  (voice error: {type(e).__name__})")
         finally:
-            if gen == _gen[0]:
-                time.sleep(0.35)
-            if _queue.empty():
-                SPEAKING.clear()
-                state.update(activity="idle", activity_at=time.time())
+            _queue.task_done()
+            _refresh()
 
 
-threading.Thread(target=_worker, daemon=True).start()
+def _play_worker():
+    while True:
+        gen, path, part, engine = _ready.get()
+        try:
+            if gen == _gen[0] and path:
+                if _turn["first"] is None and _turn["t0"] is not None:
+                    _turn["first"] = time.time() - _turn["t0"]
+                _turn["n"] += 1
+                _turn["engines"].append(engine)
+                play(path, gen)
+            if gen == _gen[0] and _ready.empty() and _queue.unfinished_tasks == 0 and not _hold[0]:
+                time.sleep(TAIL_SECONDS)
+        except Exception as e:
+            print(f"  (voice error: {type(e).__name__})")
+        finally:
+            _ready.task_done()
+            _refresh()
+            if not busy():
+                _report()
+
+
+threading.Thread(target=_synth_worker, daemon=True).start()
+threading.Thread(target=_play_worker, daemon=True).start()
 
 
 def _no_kannada(text):
@@ -198,19 +293,26 @@ def _no_kannada(text):
     say("I cannot speak Kannada yet, so the text is on screen" + (" and on your clipboard." if copied else "."))
 
 
-def speak_part(text):
-    """Queue text to be spoken now, without printing it or adding it to the chat: the first sentence of a streamed reply. True if queued."""
+def speak_part(text, cloud=False, gen=None):
+    """Queue text to be spoken now, without printing it or adding it to the chat: a sentence of a streamed reply. True if queued.
+    `gen` is the generation the caller started in; after a barge-in (stop) the text is dropped instead of spoken."""
     text = str(text).strip()
+    if gen is not None and gen != _gen[0]:
+        return False
     if getattr(_cap, "lines", None) is not None or not text or state.get("muted") or voices.current_path() is None or lang.script(text) == "kn":
         return False
-    SPEAKING.set()
-    _queue.put((_gen[0], text))
+    _note_enqueued()
+    item = Spoken(text)
+    item.cloud = cloud
+    _queue.put((_gen[0], item))
+    _refresh()
     return True
 
 
-def say(text, skip=0, limit=None):
+def say(text, skip=0, limit=None, cloud=False, gen=None):
     """Print a line and speak it, unless Jarvis is muted. Long or structured text stays on screen and is copied.
-    `skip` sentences were already spoken (see stream.Streamer); `limit` is how many sentences may be spoken in all."""
+    `skip` sentences were already spoken (see stream.Streamer); `limit` is how many sentences may be spoken in all; the rest can be had by saying more.
+    `cloud` says the line is plain conversation that the cloud voice may speak; `gen` drops the speech (not the text) after a barge-in."""
     full = isinstance(text, speech.Full)
     text = str(text).strip()
     if not text:
@@ -220,6 +322,7 @@ def say(text, skip=0, limit=None):
         return
     LAST[0] = text
     SAID[0] += 1
+    MORE.clear()
     print(f"  {text}")
     events.emit("jarvis", text)
     if lang.script(text) == "kn" and voices.for_language("kn") is None:
@@ -232,17 +335,39 @@ def say(text, skip=0, limit=None):
         spoken = speech.DONE if write_clip(text) else "Done, it's on your screen."
         skip = 0
     else:
-        spoken = speech.shorten(speech.clean(text), limit)
+        cleaned = speech.clean(text)
+        spoken = speech.shorten(cleaned, limit)
+        MORE.extend(speech.rest(cleaned, limit))
     if skip and spoken:
         spoken = " ".join(speech.sentences(spoken)[skip:])
-    if not spoken or state.get("muted") or voices.current_path() is None:
+    if not spoken or state.get("muted") or voices.current_path() is None or (gen is not None and gen != _gen[0]):
+        if gen is not None and gen != _gen[0]:
+            MORE.clear()
         return
-    SPEAKING.set()
-    _queue.put((_gen[0], spoken))
+    _note_enqueued()
+    item = Spoken(spoken)
+    item.cloud = cloud and not full
+    _queue.put((_gen[0], item))
+    _refresh()
+
+
+def has_more():
+    return bool(MORE)
+
+
+def more(count=None):
+    """Speak the next few sentences of the last reply that were left out. True if there was something to say."""
+    if not MORE:
+        return False
+    count = count or speech.SHORT_SENTENCES
+    chunk, rest = MORE[:count], MORE[count:]
+    MORE[:] = rest
+    speak_part(" ".join(chunk))
+    return True
 
 
 def wait():
-    while SPEAKING.is_set() or not _queue.empty():
+    while SPEAKING.is_set() or busy():
         time.sleep(0.1)
 
 

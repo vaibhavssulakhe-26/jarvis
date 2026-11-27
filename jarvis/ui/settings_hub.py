@@ -9,9 +9,9 @@ from PyQt6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QFrame, QH
                              QStackedWidget, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
 from ..brain import registry
-from ..core import config, lang, profile
+from ..core import config, lang, persona, profile
 from ..memory import controls, manager
-from ..voice import voices
+from ..voice import tts, voices
 from . import design
 
 SECTIONS = (("general", "General"), ("profile", "Profile"), ("memory", "Memory"), ("customize", "Customization"), ("models", "Models and providers"))
@@ -380,6 +380,18 @@ class CustomizePage(Section):
             self.personality.addItem(name, key)
         self.personality.currentIndexChanged.connect(lambda: profile.save(personality=self.personality.currentData()))
         b.addLayout(row(self.personality, stretch=0))
+        b.addWidget(label("Humour level", dim=True, size=12))
+        self.humour = QComboBox()
+        self.humour.setAccessibleName("Humour level")
+        for key, name in persona.LEVELS.items():
+            self.humour.addItem(name, key)
+        self.humour.currentIndexChanged.connect(lambda: persona.save(humour=self.humour.currentData()))
+        b.addLayout(row(self.humour, stretch=0))
+        self.persona_cloud = QCheckBox("Personality uses cloud (humour-heavy chat may use the cloud model while daily caps allow)")
+        self.persona_cloud.setAccessibleName("Personality uses cloud")
+        self.persona_cloud.toggled.connect(lambda on: persona.save(cloud=on))
+        b.addWidget(self.persona_cloud)
+        b.addWidget(label("Jokes stop on their own when you sound stressed, and never touch exams, family, health or money.", dim=True, size=12))
         self.root.addWidget(f)
 
         f, b = card()
@@ -396,6 +408,25 @@ class CustomizePage(Section):
         self.test.clicked.connect(self.test_voice)
         b.addLayout(row(self.voice, self.test, stretch=0))
         b.addLayout(row(label("Speed", dim=True, size=12), self.speed, self.speed_label, stretch=1))
+        b.addWidget(label("Voice engine", dim=True, size=12))
+        self.engine = QComboBox()
+        self.engine.setAccessibleName("Voice engine")
+        for key, name in tts.ENGINES.items():
+            self.engine.addItem(name, key)
+        self.engine.currentIndexChanged.connect(lambda: tts.save(engine=self.engine.currentData()) and self.show_engine())
+        self.gemini_voice = QComboBox()
+        self.gemini_voice.setAccessibleName("Gemini voice")
+        for name in tts.VOICES:
+            self.gemini_voice.addItem(name, name)
+        self.gemini_voice.currentIndexChanged.connect(lambda: tts.save(gemini_voice=self.gemini_voice.currentData()))
+        b.addLayout(row(self.engine, label("Gemini voice", dim=True, size=12), self.gemini_voice, stretch=1))
+        self.cloud_voice = QCheckBox("Cloud voice sends reply text to Google")
+        self.cloud_voice.setAccessibleName("Cloud voice sends reply text to Google")
+        self.cloud_voice.toggled.connect(lambda on: tts.save(cloud_voice=on) and self.show_engine())
+        b.addWidget(self.cloud_voice)
+        b.addWidget(label(tts.WARNING, dim=True, size=12))
+        self.engine_note = label("", dim=True, size=12)
+        b.addWidget(self.engine_note)
         self.root.addWidget(f)
         self.root.addStretch(1)
         self.load()
@@ -403,7 +434,8 @@ class CustomizePage(Section):
     def load(self):
         """Put the saved values into the controls without triggering a save."""
         s = design.settings()
-        widgets = [self.theme, self.background, self.intensity, self.chat_size, self.chat_density, self.personality, self.voice, self.speed] + list(self.globe.values())
+        widgets = [self.theme, self.background, self.intensity, self.chat_size, self.chat_density, self.personality, self.voice, self.speed, self.humour, self.persona_cloud,
+                   self.engine, self.gemini_voice, self.cloud_voice] + list(self.globe.values())
         for w in widgets:
             w.blockSignals(True)
         self.background.setCurrentIndex(max(0, self.background.findData(s["background"])))
@@ -423,8 +455,15 @@ class CustomizePage(Section):
         self.voice.setCurrentIndex(max(0, self.voice.findData(voices.current_name())))
         self.speed.setValue(int(round(voices.speed() * 100)))
         self.speed_label.setText(f"{voices.speed():.2f}x")
+        cur, per = tts.load(), persona.load()
+        self.humour.setCurrentIndex(max(0, self.humour.findData(per["humour"])))
+        self.persona_cloud.setChecked(per["cloud"])
+        self.engine.setCurrentIndex(max(0, self.engine.findData(cur["engine"])))
+        self.gemini_voice.setCurrentIndex(max(0, self.gemini_voice.findData(cur["gemini_voice"])))
+        self.cloud_voice.setChecked(cur["cloud_voice"])
         for w in widgets:
             w.blockSignals(False)
+        self.show_engine()
         self.hex.setText(s["accent"])
         self.show_accent()
 
@@ -457,9 +496,24 @@ class CustomizePage(Section):
         if name:
             voices.choose(name)
 
+    def show_engine(self):
+        """One line that says what will actually speak. It reports whether the key is set, never the key."""
+        cur = tts.load()
+        if cur["engine"] != "gemini_tts":
+            self.engine_note.setText("Speaking with Piper, on this laptop.")
+        elif not tts.key_set():
+            self.engine_note.setText("Gemini TTS is chosen but GEMINI_API_KEY is not set in .env, so Piper speaks.")
+        elif not cur["cloud_voice"]:
+            self.engine_note.setText("Gemini TTS is chosen but sending reply text to Google is off, so Piper speaks.")
+        else:
+            u = tts.usage()
+            self.engine_note.setText(f"Gemini TTS speaks plain conversation in English. Today: {u['calls']} calls, {u['chars']} characters"
+                                     + (f", {int(tts.percent())} percent of the limit" if tts.percent() else "") + ".")
+        return True
+
     def test_voice(self):
         from ..voice import voice
-        threading.Thread(target=lambda: voice.say("This is how I sound now."), daemon=True).start()
+        threading.Thread(target=lambda: voice.say("This is how I sound now.", cloud=True), daemon=True).start()
 
     def refresh(self):
         self.reply_now.setText("Replies now: " + lang.label())

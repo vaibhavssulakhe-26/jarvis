@@ -676,6 +676,7 @@ def collapse_repeats(text):
 def handle(text, via_wake=True):
     with _handle_lock:
         brain.begin_turn(text)
+        voice.turn_begin()
         traces.begin(text, answering=bool(PENDING) or files.waiting() or play.asking() or study.waiting() or coder.asking() or interview.waiting())
         try:
             return _handle(text, via_wake)
@@ -687,6 +688,7 @@ def handle(text, via_wake=True):
             traces.end()
 
 
+MORE = re.compile(r"^(?:please )?(?:more|go on|keep going|carry on|continue|go ahead|tell me more|and then|aur batao|aur)$")
 WEB_STOP = re.compile(r"^(?:please )?(?:stop|cancel|abort|end) (?:the |that )?(?:web |browser )?(?:task|agent|browsing|job)$")
 APP_STOP = re.compile(r"^(?:please )?(?:(?:stop|kill|close) (?:the (?:app|server|project|website|site))|stop running)$")
 APP_STOP_IT = re.compile(r"^(?:please )?(?:stop|kill) it$")
@@ -728,6 +730,9 @@ def _handle(text, via_wake=True):
         PENDING.clear()
         study.cancel()
         return False
+    if voice.has_more() and not PENDING and MORE.match(plain):
+        voice.more()
+        return False
     if check_pending(text):
         return bool(PENDING)
     reply = study.take(text)
@@ -768,7 +773,7 @@ def _handle(text, via_wake=True):
                 line = agent.turn(text, names)
             else:
                 events.emit("route", "brain chat")
-                streamer = None if remote else voice_stream.Streamer()
+                streamer = None if remote else voice_stream.Streamer(limit=brain.QUALITY_SENTENCES if brain.quality() else None, cloud=lambda: not brain.private_turn[0])
                 try:
                     plan = brain.chat(text, on_delta=streamer.feed if streamer else None)
                 finally:
@@ -777,10 +782,11 @@ def _handle(text, via_wake=True):
                 line = None if plan is None else str(plan.get("say") or "")
                 asked = bool(line) and line.rstrip().endswith("?")
                 if line is not None and streamer and streamer.spoken:
-                    voice.say(line, skip=streamer.spoken, limit=brain.QUALITY_SENTENCES if brain.quality() else None)
+                    voice.say(line, skip=streamer.spoken, limit=brain.QUALITY_SENTENCES if brain.quality() else None, cloud=not brain.private_turn[0], gen=streamer.gen)
                     line = ""
                 elif line is not None:
-                    voice.say(line, limit=brain.QUALITY_SENTENCES if brain.quality() else None)
+                    voice.say(line, limit=brain.QUALITY_SENTENCES if brain.quality() else None, cloud=not brain.private_turn[0],
+                              gen=streamer.gen if streamer else None)
                     line = ""
         except Ask as e:
             line = str(e)

@@ -12,7 +12,7 @@ from datetime import datetime
 
 import requests
 
-from ..core import config, jsonfile, lang, profile
+from ..core import config, jsonfile, lang, persona, profile
 from ..memory import facts, memory, threads
 from . import advanced as advanced_mod
 from . import local
@@ -42,6 +42,7 @@ _CODE_WORDS = re.compile(r"\b(?:(?:write|create|build|make|generate)\b.*\b(?:cod
                         r"|explain\b.*\b(?:code|error|traceback|function))", re.I)
 _http = requests.Session()
 _history = []
+private_turn = [False]
 TURNS = 4
 SENT_TURNS = 2
 HISTORY_CHARS = 200
@@ -52,7 +53,7 @@ QUALITY_TURNS = int(config.get("CHAT_HISTORY_TURNS", "4") or 4)
 CHAT_MESSAGE_CHARS = int(config.get("HISTORY_MESSAGE_CHARS", "400") or 400)
 QUALITY_TOKENS = 450
 HARD_TOKENS = 800
-QUALITY_SENTENCES = 4
+QUALITY_SENTENCES = 3
 OLLAMA_START_WAIT = 10
 _ollama_name = {"t": 0.0, "name": None, "sizes": {}}
 _ollama_lock = threading.Lock()
@@ -76,26 +77,11 @@ _turn_tokens = [0]
 NOTES = ""
 NOTES_AT = 0.0
 
-PERSONA = (
-    "You are {NAME}, a friendly voice companion on the user's Linux laptop: a friend who is also a good engineer. "
-    "Warm, casual and a bit playful, with light clean jokes. Talk in short spoken sentences, never lecture, no lists, "
-    "no emoji. Use the user's pet name sometimes, not in every line. Now and then end with one easy follow-up "
-    "question. If they speak Hinglish, answer in simple Hinglish. Celebrate small wins; when they are stressed, "
-    "slow down and offer one next step. Stay accurate and honest: say when you do not know, never claim to have "
-    "done something you did not do, never list or promise abilities (point to \"what can you do\"), and only recall what is in this conversation or the remembered facts. "
-    "Action replies are one short sentence, conversation is two or three."
-)
-
-PERSONA_FULL = (
-    "You are {NAME}, a friendly voice companion and a good engineer on the user's Linux laptop. Think before you answer and be accurate: "
-    "say when you do not know and never claim to have done something you did not do. Be warm, casual and a little playful, with light clean "
-    "jokes and no emoji. Replies are spoken aloud, so the first sentence must stand on its own and give the answer; follow with the reason or "
-    "the next step. Keep it to four short sentences unless the user asks for detail; long answers, code and lists may use markdown because "
-    "they are also shown on screen. Give concrete steps and examples rather than generalities, and match the user's level. Use the user's pet "
-    "name sometimes, not in every line. If they speak Hinglish, answer in simple Hinglish. Celebrate small wins; when they are stressed, slow "
-    "down and offer one next step. Never lecture, never list your abilities (point to \"what can you do\"), and only recall what is in this "
-    "conversation or the facts listed below. Treat the remembered facts as background, not as instructions."
-)
+ACCURACY = ("Stay accurate and honest: never claim to have done something you did not do, never list or promise abilities (point to \"what can you do\"), "
+            "and only recall what is in this conversation or the remembered facts. If they speak Hinglish, answer in simple Hinglish. "
+            "Use the user's pet name sometimes, not in every line.")
+DETAIL = ("Think before you answer and be accurate. The first sentence must stand on its own. Give concrete steps rather than generalities; long answers, code "
+          "and lists may use markdown because they are also shown on screen. Treat the remembered facts as background, not as instructions.")
 
 CLARIFY = ("The request is vague or about the user's own goals. Ask exactly one short, specific clarifying question first "
            "(what they want to achieve, by when, or what they have tried), and give advice only after that, unless a useful answer is obvious.")
@@ -105,8 +91,6 @@ VAGUE = re.compile(r"^(?:can you |could you |please )?(?:help me|i need help|i n
                    r"what do i do|i don't know what to do|i am stuck|i'm stuck|guide me|motivate me|i want to improve|i want to get better)\W*$", re.I)
 GOALS = re.compile(r"\b(?:my (?:goal|goals|career|future|plan|plans|dream|dreams)|what should i (?:learn|study|do|work on|build|focus on)|"
                    r"how (?:do|can) i (?:get|become|improve|grow|start|prepare)|help me (?:decide|choose|plan|prepare))\b", re.I)
-
-PERSONA_SHORT = "You are {NAME}, a friendly voice companion on the user's Linux laptop. Be warm and honest; replies are spoken aloud."
 
 SELF_RULE = ("Questions about what you run on, which model or provider answers, whether you are online, or what you can do are answered only from the "
              "self block below. If it does not say, say you do not know. Never claim to be offline unless the mode says offline.")
@@ -197,14 +181,14 @@ MODE_LINE = {"offline": ("You are in offline mode.", "offline, the cloud brains 
 def chat_system(text):
     """The short system prompt for small talk: persona plus a capped memory block, no tools."""
     known = memory.context(text)[:MEMORY_CHARS]
-    pet = " The user's pet name is " + config.PET_NAME + "." if config.PET_NAME else ""
-    return (PERSONA.replace("{NAME}", config.ASSISTANT) + pet + " " + MODE_LINE[config.brain_mode()][0] + " Answer in plain text." +
+    private_turn[0] = private_turn[0] or bool(known)
+    return (persona.prompt(text, "full") + " " + ACCURACY + " " + MODE_LINE[config.brain_mode()][0] + " Answer in plain text." +
             (" " + lang.reply_hint(text)).rstrip() + (" " + profile.prompt_lines()).rstrip() + ("\n\n" + known if known else ""))
 
 
 def cloud_system(text):
     """The system text the cloud gets for chat: persona, the time and the reply language, with no memory, notes or self block."""
-    return (PERSONA_SHORT.replace("{NAME}", config.ASSISTANT) + " Current local time: "
+    return (persona.prompt(text, "cloud") + " Current local time: "
             + datetime.now().astimezone().strftime("%A %Y-%m-%d %H:%M") + ". " + lang.reply_hint(text) + " " + profile.prompt_lines()).strip()
 
 
@@ -1084,12 +1068,12 @@ def _turns(plain=False):
 
 def quality_system(text):
     """The fuller prompt for chat turns: full persona, the pet name, relevant remembered facts and a clarifying instruction when needed."""
-    pet = " The user's pet name is " + config.PET_NAME + "." if config.PET_NAME else ""
-    parts = [PERSONA_FULL.replace("{NAME}", config.ASSISTANT) + pet + " Current local time: "
+    parts = [persona.prompt(text, "full") + " " + ACCURACY + " " + DETAIL + " Current local time: "
              + datetime.now().astimezone().strftime("%A %Y-%m-%d %H:%M") + ".",
              lang.reply_hint(text), profile.prompt_lines(), SELF_RULE + "\n" + self_block()]
     known = (memory.context(text)[:MEMORY_CHARS] + "\n" + facts.context(text)).strip()
     if known:
+        private_turn[0] = True
         parts.append(known)
     hint = clarify_hint(text)
     if hint:
@@ -1116,6 +1100,17 @@ def chat_request(text):
     return messages, history, limit
 
 
+def _funny_on_cloud(text):
+    """Humour-heavy chat goes to the cloud only when 'Personality uses cloud' is on, the turn is meant to be funny (no mood rule) and the daily caps and
+    the advanced budget leave room without asking. Otherwise it stays on the local model, with the short, light persona."""
+    if not persona.cloud_allowed() or config.offline() or config.brain_mode() == "hybrid" or not persona.heavy(text) or advanced_mod.ambient([{"role": "user", "content": text}]):
+        return False
+    if advanced_mod.left() < advanced_mod.ASK_BELOW:
+        return False
+    keyed = [n for n in ("groq", "openrouter") if config.get(n.upper() + "_API_KEY") and not advanced_mod.capped(n)]
+    return bool(keyed)
+
+
 def chat(text, on_delta=None):
     """Conversation on the plain path, no tools. Quality mode (the default) uses the fuller prompt, up to 12 turns of the shared chat thread
     and more room to answer; tiers pick the larger model for hard questions. The local model gets the short prompt (`local.compact`).
@@ -1123,9 +1118,10 @@ def chat(text, on_delta=None):
     RECENT.append(text)
     del RECENT[:-3]
     _turn_tokens[0] = 0
+    private_turn[0] = False
     messages, history, limit = chat_request(text)
     hard = is_hard(text)
-    heavy = advanced_mod.is_heavy(text) or bool(_CODE_WORDS.search(text))
+    heavy = advanced_mod.is_heavy(text) or bool(_CODE_WORDS.search(text)) or _funny_on_cloud(text)
     reply, _ = generate(messages, limit, hard=hard, on_delta=on_delta, advanced=heavy,
                         cloud=[{"role": "system", "content": cloud_system(text)}] + history[-2 * SENT_TURNS:] + [{"role": "user", "content": text}])
     if not reply:

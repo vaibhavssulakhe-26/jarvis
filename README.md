@@ -233,6 +233,20 @@ also copied to `models/<name>/model.scad`, `model.stl` and `description.md`; eve
   `.venv`). Set `HOLO_AUTO=on` to open every new model on the hologram by itself (off by default: Jarvis says "show it" to view). New models are linked into handctl's `models/` folder as `jarvis-<name>.stl`. A viewer Jarvis started is closed when Jarvis exits. `python -m jarvis.doctor` shows `holo: ready` or `not set up`.
 - Code the brain writes is refused when it reads a file outside `models/` or has a shell call. Builds stop after 60 seconds and 3 GB of memory.
 
+## Voice: personality, natural speech and engines
+- **Personality.** Jarvis talks like a close, witty friend: warm, quick, a little sarcastic, never mean. Settings, Customization, Personality has a humour level (Normal, Humorous,
+  Sarcastic-friendly, the default). When your message has stress words (exam, tired, stressed, sad, can't sleep) or the topic is exams, family, health or money, the jokes stop for
+  that turn. The small local model gets a shorter version of the persona with humour capped at light. "Personality uses cloud" (off by default) lets humour-heavy chat use the cloud
+  model while the daily caps allow.
+- **Speaking.** Replies are spoken sentence by sentence while the model is still writing; the next sentence is made while the current one plays. Markdown, emoji, lists, code and links
+  are not read (a link becomes "the link is on screen"); numbers, dates and times are read as words. About three sentences are spoken; say "more" or "go on" for the rest. The wake word,
+  "stop" or push-to-talk cuts speech and clears the queue at once. Activity shows time to first audio, sentences, engine and tier for every spoken turn.
+- **Engines.** Piper (offline) is the default. Gemini TTS is optional: put `GEMINI_API_KEY` in `.env`, choose it under Settings, Customization, Voice and turn on
+  "Cloud voice sends reply text to Google" (off by default; on the free tier Google may use the text to improve its products). Only plain English conversation is sent; notes, files,
+  memory, email, briefings and anything with a phone number or address always use Piper. A failure or a wait over 8 seconds falls back to Piper for that sentence.
+  `GEMINI_TTS_MODEL` (default `gemini-3.8-flash-lite-tts`), `GEMINI_TTS_DAILY_CALLS` and `GEMINI_TTS_DAILY_CHARS` are in `.env.example`. `python -m jarvis.doctor` shows the engine and
+  whether the key is set (never the key). `python scripts/voice_pipeline_check.py` covers all of it with fakes.
+
 ## Wake word
 
 The wake phrase is "Hey Jarvis" (`WAKE_WORD=hey_jarvis`).

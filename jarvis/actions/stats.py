@@ -51,6 +51,15 @@ def cap_text(key):
     return f"   daily cap {', '.join(parts)}: {pct}% used" + ("  WARNING: nearly used up" if pct >= advanced.WARN_AT else "")
 
 
+def tts_today():
+    """One line for the cloud voice: calls and characters today, the limit share when .env sets one, and a warning from 80 percent or when it is stopped for the day."""
+    from ..voice import tts
+    u, pct = tts.usage(), int(tts.percent())
+    limits = ", ".join(f"{tts.limit(k)} {k}" for k in ("calls", "chars") if tts.limit(k))
+    return (f"Cloud voice (Gemini TTS) today: {u['calls']} calls, {u['chars']} characters" + (f", limit {limits}: {pct}% used" if limits else ", no limit set in .env")
+            + ("  WARNING: nearly used up" if pct >= tts.WARN_AT else "") + ("  STOPPED for today" if u["blocked"] else ""))
+
+
 def advanced_today():
     """(calls used today, daily cap, tokens sent today) for the cloud tier."""
     from ..brain import advanced
@@ -88,6 +97,7 @@ def build():
         lines.append("No brain requests recorded yet.")
     calls, cap, tokens = advanced_today()
     lines.append(f"Advanced (cloud) today: {calls} of {cap} calls, about {tokens} tokens.")
+    lines.append(tts_today())
     return " ".join(spoken), "\n".join(lines)
 
 

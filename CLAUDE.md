@@ -360,7 +360,7 @@ the `@tool` decorator; modules with their own tools are imported at the bottom o
   `OLLAMA_FIRST_COLD`, `OLLAMA_FIRST_WARM`, `OLLAMA_GAP`); a stuck stream is cut with `abort` (socket shutdown first). Every failure is a `LocalError` with a kind (refused, timeout, stalled, missing, oom,
   ram, http, dropped, empty), the exception type, status, URL, model and seconds; `report` prints it and emits one `sys` line for the Activity page; `brain._record(..., why)` keeps the words, which
   `provider_state`, `why_down`, the Brains card and the self block show. "could not be reached" is only for a refused connection. `compact` turns a plain chat prompt (persona, memory, facts, self block) into
-  the short persona + nickname + time + last 4 turns (120 characters each), about 400 tokens; tool plans and other prompts pass through. `predict_cap`: chat 200 tokens, drafts 500. `brain.preload_local()`
+  the short persona (`persona.prompt(..., 'short')`) + nickname + time + last 4 turns (120 characters each), about 400 tokens; tool plans and other prompts pass through. `predict_cap`: chat 200 tokens, drafts 500. `brain.preload_local()`
   runs at start (not in hybrid mode) and loads the model with keep_alive 5m when free RAM allows; `local.warming()` shows "LOCAL MODEL WARMING UP" in the classic pill and "local, warming up" in the new
   bottom panel. `python -m jarvis.doctor --ollama` makes the same call chat makes (`brain.chat_request` then `_try_ollama`). `scripts/fakes/fake_ollama.py` is a fake server on a real port;
   `scripts/ollama_check.py` covers every failure kind, the slow-first-word stream and the real Ollama when running.
@@ -412,3 +412,21 @@ the `@tool` decorator; modules with their own tools are imported at the bottom o
   the agent `AGENT_HISTORY_TURNS` (6), each message cut to `HISTORY_MESSAGE_CHARS` (400); `agent.trim_round` shrinks history and tool results between tool rounds. Groq gpt-oss requests use
   low reasoning effort except the large model on hard questions. The OpenRouter choice in `settings.json` is a list (`config.chosen_list`, `split_models`, migrated once by
   `config.migrate_models`). `scripts/brain_limits_check.py`.
+
+- Voice v1 and v2: `core/persona.py` (humour levels `normal|humorous|sarcastic`, default sarcastic; `prompt(text, tier)` with tiers full, cloud and short (about 100 tokens, humour capped at light,
+  used by `local.short_system`); `mood(text)` is rule-based: stress words give "kind", exams, family, health and money give "serious", both turn the jokes off for that turn; `heavy`; "Personality uses cloud"
+  is `persona.cloud_allowed()` and only `brain._funny_on_cloud` reads it, which also needs the advanced budget above 10 and an uncapped keyed provider). Saved in settings.json "persona". The profile personality
+  "friendly" is shown as "Friendly, witty"; formal, concise and coach force normal humour. `speech.split(text, final)` is the one sentence splitter (abbreviations, initials, decimals, links, ellipsis, danda;
+  while streaming a stop is believed only once the next character is here); `speech.clean` also reads numbers, dates, times, years, ordinals and money as words (Latin-script text only) and says
+  "the link is on screen" once; `SHORT_SENTENCES` and `brain.QUALITY_SENTENCES` are 3, `voice.MORE` keeps the rest and `main.MORE` ("more", "go on") speaks it through `voice.more`.
+  `voice.py` is a pipeline: `_queue` (text) to `_synth_worker` (sentence audio, up to two ahead) to `_ready` to `_play_worker`; `voice.busy()` (both queues' `unfinished_tasks` plus `hold()` from a streaming reply)
+  drives `SPEAKING`, which the ears and the echo gate read, so the whole queue counts as speaking. `stop()` bumps the generation, drains both queues, clears the hold and `MORE`; `Streamer`
+  (speaks each complete sentence, `limit`, `cut` after a barge-in) and `say(gen=)` drop speech that belongs to an older generation. `voice.turn_begin()` (from `main.handle`) starts the clock; one `sys` line per spoken
+  turn: first audio, sentences, engine, tier.
+- TTS engines: `voice/tts.py` (settings.json "tts": `engine` piper|gemini_tts, `gemini_voice`, `cloud_voice` off by default). `voice.synth(text, wav, cloud)` returns (ok, engine); the cloud voice runs only when
+  `tts.allowed`: the caller marked the line as plain conversation (`say(..., cloud=True)`, `Streamer(cloud=...)`, only from the chat path and never when memory or facts went into the prompt, `brain.private_turn`), no
+  masked phone, address or key in it (`redact.mask`), English (or `GEMINI_TTS_LANGS`), consent on, key set, not offline, under `GEMINI_TTS_DAILY_CALLS|CHARS`, not blocked today. Gemini Interactions API: POST
+  `/v1beta/interactions`, header `x-goog-api-key`, text with a `speech_metadata` style annotation per humour level, `response_format` audio, `generation_config.speech_config` voice; the reply's `steps[].content[].data`
+  is base64 WAV (24 kHz mono 16-bit). `GEMINI_TTS_MODEL` (default `gemini-3.8-flash-lite-tts`). 8 s total timeout, any error falls back to Piper for that sentence with one Activity line; HTTP 429 or a limit stops it for the day
+  and says so once. Short phrases (60 characters) are cached in the runtime dir. Counts in data/tts-usage.json (never text); Stats shows `tts_today`; Doctor `tts engine`. The key is read from .env and appears nowhere.
+  `scripts/voice_pipeline_check.py` (fakes only; `scripts/voice_check.py` is the older voice lister).

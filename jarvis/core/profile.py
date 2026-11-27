@@ -9,7 +9,7 @@ KEYS = ("full_name", "preferred_name", "nickname", "preferences", "personality")
 NAME_MAX = 60
 PREFS_MAX = 300
 PERSONALITIES = {
-    "friendly": ("Friendly", ""),
+    "friendly": ("Friendly, witty", ""),
     "concise": ("Concise", "Keep every reply to one short sentence unless the user asks for more."),
     "playful": ("Playful", "Be playful and witty, with light clean jokes, but stay accurate."),
     "formal": ("Formal", "Be polite and formal: no slang, no jokes, complete sentences."),

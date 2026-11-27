@@ -11,7 +11,7 @@ from urllib.parse import urlsplit, urlunsplit
 
 import requests
 
-from ..core import config, lang, profile
+from ..core import config, lang, persona, profile
 
 DEFAULT_URL = "http://localhost:11434"
 CONNECT_SECONDS = 3
@@ -273,17 +273,15 @@ def ok(meta):
 
 # ---------- a short prompt for plain chat ----------
 def short_system(text=""):
-    pet = config.PET_NAME
-    parts = [f"You are {config.ASSISTANT}, a warm, honest voice assistant on the user's laptop. Replies are spoken aloud: one to three short plain sentences, no lists, "
-             "no markdown. Say when you do not know and never claim to have done something you did not do.",
-             f"Call the user {pet}." if pet else "",
+    parts = [persona.prompt(text, "short"),
+             "Never claim to have done what you did not.",
              "Now: " + datetime.now().astimezone().strftime("%A %Y-%m-%d %H:%M") + ".",
              lang.reply_hint(text), profile.prompt_lines()]
     return " ".join(p for p in parts if p)
 
 
 def is_chat_system(message):
-    return message.get("role") == "system" and str(message.get("content", "")).startswith(f"You are {config.ASSISTANT}, a friendly voice companion")
+    return message.get("role") == "system" and persona.is_prompt(str(message.get("content", "")))
 
 
 def compact(messages):
