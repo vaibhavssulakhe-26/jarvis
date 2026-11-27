@@ -356,7 +356,7 @@ the `@tool` decorator; modules with their own tools are imported at the bottom o
 
 - Local model (phase 2b): `brain/local.py` is the only code that talks to Ollama. `url()` is `OLLAMA_URL`, else `OLLAMA_HOST` (scheme and port added, 0.0.0.0 means 127.0.0.1), else localhost:11434;
   `local.http` has `trust_env=False`, so proxy variables are never used, and `request()` retries a refused connection on the other spelling (localhost / 127.0.0.1) and remembers it. `stream_chat` streams
-  `/api/chat`; the timeout is the wait for the next chunk: `FIRST_COLD` 60 s for the first word when the model is not in `/api/ps`, `FIRST_WARM` 15 s when it is, `GAP_SECONDS` 15 s after that (env
+  `/api/chat`; the timeout is the wait for the next chunk: `FIRST_COLD` 60 s for the first word when the model is not in `/api/ps`, `FIRST_WARM` 30 s when it is, `GAP_SECONDS` 15 s after that (env
   `OLLAMA_FIRST_COLD`, `OLLAMA_FIRST_WARM`, `OLLAMA_GAP`); a stuck stream is cut with `abort` (socket shutdown first). Every failure is a `LocalError` with a kind (refused, timeout, stalled, missing, oom,
   ram, http, dropped, empty), the exception type, status, URL, model and seconds; `report` prints it and emits one `sys` line for the Activity page; `brain._record(..., why)` keeps the words, which
   `provider_state`, `why_down`, the Brains card and the self block show. "could not be reached" is only for a refused connection. `compact` turns a plain chat prompt (persona, memory, facts, self block) into
@@ -403,3 +403,12 @@ the `@tool` decorator; modules with their own tools are imported at the bottom o
   which saves and answers with `lang.confirmation` in that language. `tools.COMPLAINT` (in `small_talk`): "i didnt ask time", "that is not what i asked", "i said ..." are conversation, never tool requests.
 - Local turns: `local.record_turn` / `recent_turns` / `average_first_word` keep the last 10 turns (numbers only) in `data/local-turns.json`; the Stats page shows the average first word over those that produced one.
   `scripts/reply_language_check.py`.
+
+- Limits and rescue: `pick_ollama_model` never returns a model that does not fit free RAM (`brain.fits`, 25 percent headroom; a model already loaded counts): it takes the largest installed
+  one that does, and `brain.fit_note()` (one `sys` line in Activity, the Models card) says so. The first-word wait never cuts a model that is still sending chunks. In local_first, when
+  the local model fails or is skipped, `brain._rescue` makes one automatic advanced call if the budget allows (counted, ADVANCED badge, one sentence), else says the exact local cause
+  and the reason the cloud was not used; `local=True` requests and noise never go out. Daily caps per provider in `.env` (`GROQ_DAILY_TOKENS|CALLS`, `OPENROUTER_DAILY_TOKENS|CALLS`,
+  `advanced.cap/percent/capped`): Activity warns at 80 percent, a capped provider is skipped, Stats and the Models page show usage and cap. Chat history is `CHAT_HISTORY_TURNS` (4) turns,
+  the agent `AGENT_HISTORY_TURNS` (6), each message cut to `HISTORY_MESSAGE_CHARS` (400); `agent.trim_round` shrinks history and tool results between tool rounds. Groq gpt-oss requests use
+  low reasoning effort except the large model on hard questions. The OpenRouter choice in `settings.json` is a list (`config.chosen_list`, `split_models`, migrated once by
+  `config.migrate_models`). `scripts/brain_limits_check.py`.

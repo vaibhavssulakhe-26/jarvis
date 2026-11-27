@@ -908,7 +908,7 @@ class Stats(Page):
         for key, label in stats.PROVIDERS:
             r = week.get(key, {"calls": 0, "tokens": 0})
             t = today.get(key, {})
-            rows.append(f"{label:<12} today {t.get('tokens', 0):>7} tokens, {t.get('calls', 0):>3} requests   week {r['tokens']:>7} tokens, {r['calls']:>4} requests")
+            rows.append(f"{label:<12} today {t.get('tokens', 0):>7} tokens, {t.get('calls', 0):>3} requests   week {r['tokens']:>7} tokens, {r['calls']:>4} requests" + stats.cap_text(key))
         used, cap, sent = stats.advanced_today()
         setup = "" if (config.get("GROQ_API_KEY") or config.get("OPENROUTER_API_KEY")) else "   needs setup: no cloud key"
         rows.append(f"{'Advanced':<12} today {sent:>7} tokens, {used:>3} of {cap} calls{setup}")

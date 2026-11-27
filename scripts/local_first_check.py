@@ -288,12 +288,20 @@ try:
 
     # no brain at all
     reset()
+    usage_file(0)
     with mock.patch.object(brain, "_try_ollama", lambda m, t, j: (None, -1)), mock.patch.object(brain, "PROVIDERS", (("groq", fake_groq), ("openrouter", fake_openrouter), ("ollama", lambda m, t, j: (None, -1)))):
         brain.begin_turn("hello there")
         plan = brain.chat("hello there")
         line = brain.outage_line()
-    check("a local failure does not silently call the cloud", plan is None and not sent["groq"])
-    check("the no-brain line points to 'use advanced'", "use advanced" in line, line)
+    check("a failed local model makes one automatic advanced call", plan is not None and plan["say"] == "advanced answer" and len(sent["groq"]) == 1 and advanced.used() == 1, (plan, len(sent["groq"])))
+    check("the automatic call is explained once and the no-brain line stays quiet", line == "", line)
+    reset()
+    usage_file(40)
+    with mock.patch.object(brain, "_try_ollama", lambda m, t, j: (None, -1)), mock.patch.object(brain, "PROVIDERS", (("groq", fake_groq), ("openrouter", fake_openrouter), ("ollama", lambda m, t, j: (None, -1)))):
+        brain.begin_turn("hello there")
+        plan = brain.chat("hello there")
+        line = brain.outage_line()
+    check("with advanced used up the cloud is not called", plan is None and not sent["groq"])
 
     # numbers: tokens per provider per day, calls on Stats
     reset()

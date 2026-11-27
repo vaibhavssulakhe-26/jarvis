@@ -545,6 +545,8 @@ class ModelsPage(Section):
                      f"Usage, last 7 days: {u['calls']} answers, about {u['tokens']} tokens; today {u['today_calls']}. Traces: {u['ok']} worked, {u['failed']} failed"
                      + (f", {u['avg_ms']} ms on average." if u["avg_ms"] else ".")]
             lines.append("Recent errors: " + ("; ".join(d["errors"]) if d["errors"] else "none"))
+            if d.get("note"):
+                lines.append(d["note"])
             c["body"].setText("\n".join(lines))
             combo = c["model"]
             if not combo.hasFocus() and combo.count() == 0:

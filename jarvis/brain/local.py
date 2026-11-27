@@ -16,7 +16,7 @@ from ..core import config, lang, profile
 DEFAULT_URL = "http://localhost:11434"
 CONNECT_SECONDS = 3
 FIRST_COLD = int(config.get("OLLAMA_FIRST_COLD", "60") or 60)
-FIRST_WARM = int(config.get("OLLAMA_FIRST_WARM", "15") or 15)
+FIRST_WARM = int(config.get("OLLAMA_FIRST_WARM", "30") or 30)
 GAP_SECONDS = int(config.get("OLLAMA_GAP", "15") or 15)
 KEEP_ALIVE = "5m"
 CHAT_TOKENS = 200
@@ -215,7 +215,7 @@ def stream_chat(body, model, warm, on_delta=None):
 
     def worker():
         try:
-            r = request("post", "/api/chat", json=body, stream=True, timeout=(CONNECT_SECONDS, first_wait + 5))
+            r = request("post", "/api/chat", json=body, stream=True, timeout=(CONNECT_SECONDS, max(first_wait, GAP_SECONDS) + 5))
             box["r"] = r
             if r.status_code >= 400:
                 q.put(("http", r.status_code, r.text))

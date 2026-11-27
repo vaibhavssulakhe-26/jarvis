@@ -65,6 +65,37 @@ def today(name):
     return {"calls": int(row.get("calls", 0)), "tokens": int(row.get("tokens", 0))}
 
 
+CAP_NAMES = {"groq": ("groq", "groq-strong"), "openrouter": ("openrouter",)}
+WARN_AT = 80
+
+
+def cap(name, kind):
+    """The daily cap for a provider from .env (GROQ_DAILY_TOKENS, GROQ_DAILY_CALLS, OPENROUTER_DAILY_TOKENS, ...); 0 means no cap."""
+    try:
+        return max(0, int(config.get(f"{name.upper()}_DAILY_{kind.upper()}", "0") or 0))
+    except ValueError:
+        return 0
+
+
+def spent(name):
+    """Today's {"calls", "tokens"} for a provider, the large Groq model included in Groq's."""
+    rows = [today(n) for n in CAP_NAMES.get(name, (name,))]
+    return {"calls": sum(r["calls"] for r in rows), "tokens": sum(r["tokens"] for r in rows)}
+
+
+def percent(name):
+    """How much of its daily caps a provider has used today (the larger of the token and call shares), or 0 when it has no cap."""
+    row = spent(name)
+    shares = [100 * row[k] / cap(name, k) for k in ("tokens", "calls") if cap(name, k)]
+    return max(shares) if shares else 0
+
+
+def capped(name):
+    if not (cap(name, "tokens") or cap(name, "calls")):
+        return False
+    return percent(name) >= 100
+
+
 def used():
     return today("advanced")["calls"]
 

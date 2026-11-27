@@ -111,12 +111,49 @@ def set_names(full="", preferred="", nickname=""):
     PET_NAME = nickname or preferred or env_pet
 
 
-def chosen(provider):
-    """The model picked for a provider on the Models page (settings.json "models"), or '' to use the .env default."""
+def split_models(value):
+    """A model list from a saved value: a list as it is, or text with commas or line breaks between names. No empty names, no repeats."""
+    parts = value if isinstance(value, (list, tuple)) else re.split(r"[,\n]", str(value or ""))
+    out = []
+    for p in parts:
+        p = str(p).strip()
+        if p and p not in out:
+            out.append(p)
+    return out
+
+
+def chosen_list(provider):
+    """Every model picked for a provider on the Models page, in order. OpenRouter keeps a list; the other providers keep one name."""
     models = _settings().get("models")
-    return str(models.get(provider, "")).strip() if isinstance(models, dict) else ""
+    return split_models(models.get(provider)) if isinstance(models, dict) else []
 
 
+def chosen(provider):
+    """The model picked for a provider on the Models page (settings.json "models"), or '' to use the .env default. With a list, the first one."""
+    picked = chosen_list(provider)
+    return picked[0] if picked else ""
+
+
+def migrate_models():
+    """An older settings.json kept the OpenRouter choice as one comma-separated string, which was sent as a single (invalid) model name.
+    Turn it into a list once."""
+    import json
+    path = DATA / "settings.json"
+    data = _settings()
+    models = data.get("models")
+    if not isinstance(models, dict) or not isinstance(models.get("openrouter"), str):
+        return False
+    models["openrouter"] = split_models(models["openrouter"])
+    try:
+        tmp = path.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+        tmp.replace(path)
+    except OSError:
+        return False
+    return True
+
+
+migrate_models()
 _saved_profile = _settings().get("profile")
 if isinstance(_saved_profile, dict):
     set_names(str(_saved_profile.get("full_name") or "").strip(), str(_saved_profile.get("preferred_name") or "").strip(),

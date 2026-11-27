@@ -56,6 +56,8 @@ def default_model(pid):
 
 def selected_model(pid):
     """The model in use: the one chosen on the Models page, else the .env default."""
+    if pid == "openrouter":
+        return ", ".join(config.chosen_list(pid)) or default_model(pid)
     return config.chosen(pid) or default_model(pid)
 
 
@@ -66,7 +68,10 @@ def select_model(pid, model):
     path = config.DATA / "settings.json"
     data = jsonfile.read(path, {}, dict)
     models = data.get("models") if isinstance(data.get("models"), dict) else {}
-    model = str(model or "").strip()[:120]
+    if pid == "openrouter":
+        model = [m[:120] for m in config.split_models(model)][:8]
+    else:
+        model = str(model or "").strip()[:120]
     if model:
         models[pid] = model
     else:
@@ -206,7 +211,7 @@ def describe(pid):
     level, text = state(pid)
     return {"id": pid, "label": LABELS.get(pid, pid.capitalize()), "builtin": pid in BUILTIN, "configured": configured(pid), "key_var": key_var(pid) if pid != "ollama" else "",
             "key_set": key_set(pid) if pid != "ollama" else None, "url": base_url(pid), "model": selected_model(pid), "role": role(pid), "level": level, "last_call": text,
-            "reachable": reachable(pid), "capabilities": CAPABILITIES.get(pid, ["chat (OpenAI-compatible)"]), "usage": usage(pid), "errors": errors(pid)}
+            "reachable": reachable(pid), "note": brain.fit_note() if pid == "ollama" else "", "capabilities": CAPABILITIES.get(pid, ["chat (OpenAI-compatible)"]), "usage": usage(pid), "errors": errors(pid)}
 
 
 def providers():

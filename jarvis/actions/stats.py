@@ -40,6 +40,17 @@ def usage(days=7):
     return total, {n: r for n, r in data.get(datetime.now().strftime("%Y-%m-%d"), {}).items() if n not in COUNTERS}
 
 
+def cap_text(key):
+    """' of N tokens, M calls (NN%)' with a warning past 80 percent, for a provider that has a daily cap in .env; '' when it has none."""
+    from ..brain import advanced
+    name = "groq" if key.startswith("groq") else key
+    if key != name or not (advanced.cap(name, "tokens") or advanced.cap(name, "calls")):
+        return ""
+    parts = [f"{advanced.cap(name, k)} {k}" for k in ("tokens", "calls") if advanced.cap(name, k)]
+    pct = int(advanced.percent(name))
+    return f"   daily cap {', '.join(parts)}: {pct}% used" + ("  WARNING: nearly used up" if pct >= advanced.WARN_AT else "")
+
+
 def advanced_today():
     """(calls used today, daily cap, tokens sent today) for the cloud tier."""
     from ..brain import advanced
@@ -71,7 +82,7 @@ def build():
         for key, label in PROVIDERS:
             row = week.get(key, {"calls": 0, "tokens": 0})
             t = today.get(key, {"calls": 0, "tokens": 0})
-            lines.append(f"  {label}: {row['calls']} requests this week, {row['tokens']} tokens; today {t['calls']} requests, {t.get('tokens', 0)} tokens")
+            lines.append(f"  {label}: {row['calls']} requests this week, {row['tokens']} tokens; today {t['calls']} requests, {t.get('tokens', 0)} tokens" + cap_text(key))
         spoken.append("This week " + ", ".join(f"{label} answered {week.get(key, {}).get('calls', 0)}" for key, label in PROVIDERS) + ".")
     else:
         lines.append("No brain requests recorded yet.")

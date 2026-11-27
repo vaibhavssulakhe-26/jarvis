@@ -454,7 +454,7 @@ check("choosing a model saves it and brain uses it", registry.selected_model("gr
 registry.select_model("openrouter", "a/free-model:free")
 check("the OpenRouter choice goes first in the list", brain.openrouter_models()[0] == "a/free-model:free" and len(brain.openrouter_models()) == len(set(brain.openrouter_models())))
 registry.select_model("ollama", "llama3.2:3b")
-check("the Ollama choice is used when installed", brain.pick_ollama_model(["llama3.2:1b", "llama3.2:3b"], 1.0) == "llama3.2:3b")
+check("the Ollama choice is used when installed and it fits", brain.pick_ollama_model(["llama3.2:1b", "llama3.2:3b"], 6.0) == "llama3.2:3b")
 registry.select_model("groq", "")
 check("an empty choice goes back to the default", brain.groq_model() == brain.MODEL)
 registry.select_model("ollama", "")

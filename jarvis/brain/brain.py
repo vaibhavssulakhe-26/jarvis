@@ -48,7 +48,8 @@ HISTORY_CHARS = 200
 DRAFT_TOKENS = 900
 STRONG_MODEL = config.get("GROQ_STRONG_MODEL", "openai/gpt-oss-120b")
 STRONG_DAILY = 40
-QUALITY_TURNS = 12
+QUALITY_TURNS = int(config.get("CHAT_HISTORY_TURNS", "4") or 4)
+CHAT_MESSAGE_CHARS = int(config.get("HISTORY_MESSAGE_CHARS", "400") or 400)
 QUALITY_TOKENS = 450
 HARD_TOKENS = 800
 QUALITY_SENTENCES = 4
@@ -163,6 +164,8 @@ def _used(name):
 
 
 def _room(name, tokens):
+    if advanced_mod.capped(name):
+        return False
     limit = TPM.get(name, 0)
     return not limit or _used(name) + tokens <= limit
 
@@ -232,9 +235,9 @@ def groq_model():
 
 
 def openrouter_models():
-    """OpenRouter models to try, in order: the one picked on the Models page first, then the .env list."""
-    pick = config.chosen("openrouter")
-    return ([pick] + [m for m in OPENROUTER_MODELS if m != pick]) if pick else list(OPENROUTER_MODELS)
+    """OpenRouter models to try, in order: the ones picked on the Models page first (a list, one name each), then the .env list."""
+    picks = config.chosen_list("openrouter")
+    return picks + [m for m in OPENROUTER_MODELS if m not in picks]
 
 
 def _record(name, ok, code=200, why=""):
@@ -271,7 +274,7 @@ def _groq(messages, use_json=True, model=None, max_tokens=ASK_TOKENS, effort="lo
     """One Groq call. Returns (reply text or None, HTTP status; 0 means no key, -1 means no network)."""
     model = model or groq_model()
     key = config.get("GROQ_API_KEY")
-    if not key or config.offline():
+    if not key or config.offline() or advanced_mod.capped("groq"):
         return None, 0
     body = {"model": model, "messages": messages, "temperature": 0.2, "max_tokens": max_tokens}
     if use_json:
@@ -329,7 +332,7 @@ def _try_groq(messages, max_tokens, want_json):
 
 def _try_openrouter(messages, max_tokens, want_json, models=None):
     key = config.get("OPENROUTER_API_KEY")
-    if not key or config.offline():
+    if not key or config.offline() or advanced_mod.capped("openrouter"):
         return None, 0
     text, code = _openrouter_models(messages, max_tokens, want_json, models, time.time() + OPENROUTER_BUDGET)
     if text:
@@ -390,20 +393,42 @@ def _billions(name):
     return float(m.group(1)) if m else 1.5
 
 
-def pick_ollama_model(names, free=None):
+_fit = {"note": "", "said": ""}
+
+
+def need_gb(name):
+    """About how much free memory a model needs to load: its size on disk (else a figure from its parameter count) plus the headroom `fits` asks for."""
+    size = _ollama_name["sizes"].get(name) or _ollama_name["sizes"].get(name + ":latest")
+    return (size / 2**30 if size else _billions(name) * 0.8 + 0.3) * 1.25
+
+
+def fit_note():
+    """The sentence that says a chosen local model was swapped because it does not fit the free memory, or ''."""
+    return _fit["note"]
+
+
+def pick_ollama_model(names, free=None, loaded=()):
     """The local model for this machine. OLLAMA_MODEL in .env wins when it is installed. Otherwise the largest installed chat model
     that fits the free memory: a 1B model under 2.5 GB free, up to 3B above that. If none fits, the smallest one."""
     chat = [n for n in names if n and not any(x in n.lower() for x in EMBED_WORDS)]
     wanted = config.chosen("ollama") or config.get("OLLAMA_MODEL")
     if not chat:
         return wanted or OLLAMA_DEFAULT
-    if wanted and (wanted in chat or wanted + ":latest" in chat):
-        return wanted
     free = _free_gb() if free is None else free
+    _fit["note"] = ""
+    if wanted and (wanted in chat or wanted + ":latest" in chat):
+        have = wanted if wanted in chat else wanted + ":latest"
+        if free is None or have in loaded or wanted in loaded or fits(free, need_gb(have) / 1.25):
+            return wanted
+        room = sorted((_billions(n), n) for n in chat if n in loaded or fits(free, need_gb(n) / 1.25))
+        other = (room[-1] if room else min((_billions(n), n) for n in chat))[1]
+        if other != have:
+            _fit["note"] = f"{wanted} needs about {need_gb(have):.1f} GB and only {free:.1f} GB is free, so the local model is {other} for now."
+        return other if other != have else wanted
     cap = 1.6 if free is None or free < SMALL_BELOW_GB else 3.5
     sized = sorted((_billions(n), n) for n in chat)
-    fits = [pair for pair in sized if pair[0] <= cap]
-    return (fits[-1] if fits else sized[0])[1]
+    small = [pair for pair in sized if pair[0] <= cap]
+    return (small[-1] if small else sized[0])[1]
 
 
 def _ollama_model():
@@ -416,8 +441,13 @@ def _ollama_model():
         models = r.json().get("models", [])
         installed = [m.get("name", "") for m in models]
         note_models(models)
-        name = pick_ollama_model(installed)
-        if wanted and name != wanted:
+        name = pick_ollama_model(installed, loaded=_loaded())
+        if _fit["note"] and _fit["note"] != _fit["said"]:
+            _fit["said"] = _fit["note"]
+            print("  (" + _fit["note"] + ")")
+            from ..actions import events
+            events.emit("sys", _fit["note"])
+        if wanted and name != wanted and not _fit["note"]:
             print(f"  (backup model {wanted} is not installed, so I chose {name})")
     except (requests.RequestException, ValueError):
         pass
@@ -592,6 +622,26 @@ def log_usage(name, messages, reply):
         jsonfile.write(path, data)
     except Exception as e:
         print(f"  (could not record usage: {type(e).__name__})")
+    _cap_warn(name)
+
+
+_cap_said = set()
+
+
+def _cap_warn(name):
+    """One Activity line when a provider passes 80 percent of a daily cap, and one when it reaches it."""
+    base = "groq" if name.startswith("groq") else name
+    if not (advanced_mod.cap(base, "tokens") or advanced_mod.cap(base, "calls")):
+        return
+    pct = advanced_mod.percent(base)
+    day = datetime.now().strftime("%Y-%m-%d")
+    for level, line in ((100, "has reached its daily cap and is skipped until tomorrow"), (advanced_mod.WARN_AT, f"has used {int(pct)} percent of its daily cap")):
+        if pct >= level:
+            if (day, base, level) not in _cap_said:
+                _cap_said.add((day, base, level))
+                from ..actions import events
+                events.emit("sys", f"{LABELS.get(base, base)} {line}")
+            break
 
 
 LABELS = {"groq": "Groq", "openrouter": "OpenRouter", "ollama": "The local model"}
@@ -611,6 +661,8 @@ def _unusable(name, now):
         return "off in offline mode"
     if name != "ollama" and not config.get(name.upper() + "_API_KEY"):
         return "has no key set"
+    if advanced_mod.capped(name):
+        return "has reached its daily cap, so it rests until tomorrow"
     if _busy.get(name, 0) > now:
         left = int(_busy[name] - now) + 1
         return "is rate limited or out of quota" + (f", resets in about {left} seconds" if left < 120 else f", resets in about {left // 60} minutes")
@@ -719,7 +771,7 @@ def _tier(name, text):
 def _groq_stream(messages, model, max_tokens, on_delta, effort="low"):
     """One streamed Groq call. on_delta(text) gets each piece. Returns (full text or None, HTTP status)."""
     key = config.get("GROQ_API_KEY")
-    if not key or config.offline():
+    if not key or config.offline() or advanced_mod.capped("groq"):
         return None, 0
     body = {"model": model, "messages": messages, "temperature": 0.3, "max_tokens": max_tokens, "stream": True}
     if model.startswith("openai/gpt-oss"):
@@ -774,8 +826,14 @@ def generate(messages, max_tokens, hard=False, on_delta=None, want_json=False, a
             why = _advanced_cause()
         say_failure(why + ", so this answer is from the local model.")
     text, name = route(messages, max_tokens, want_json, local=True)
+    rescued = False
+    if not text:
+        text, name = _rescue(messages, max_tokens, want_json, cloud, tried=wants)
+        rescued = bool(text)
     if text and on_delta and not want_json:
         on_delta(text)
+    if rescued:
+        return text, "advanced"
     return (text, "offline" if wants else "local model") if text else (None, None)
 
 
@@ -844,6 +902,30 @@ def advanced_done(messages, text):
     events.emit("tier", "advanced")
 
 
+def _rescue(messages, max_tokens, want_json, cloud=None, tried=False):
+    """The local model failed or was skipped. If advanced is allowed, make one cloud call for this request (counted, ADVANCED badge) and say why in one
+    sentence; otherwise say the exact local cause. Returns (text, provider) or (None, None). `tried` means the cloud was already asked for this request."""
+    if tried or config.offline() or advanced_mod.ambient(messages):
+        return None, None
+    cause = why_down("ollama") or "did not answer"
+    left = advanced_mod.left()
+    if not (config.get("GROQ_API_KEY") or config.get("OPENROUTER_API_KEY")):
+        reason = "there is no cloud key to fall back on"
+    elif left <= 0:
+        reason = "advanced is used up for today"
+    elif left < advanced_mod.ASK_BELOW and not advanced_mod._t()["approved"]:
+        reason = "advanced is nearly used up, so I did not spend a call on it"
+    else:
+        text, name = _route_chain(cloud or advanced_mod.cloud_view(messages), max_tokens, want_json, False, (), cloud_only=True)
+        if text:
+            advanced_done(messages, text)
+            say_failure(f"The local model {cause}, so I used one advanced call for this.")
+            return text, name
+        reason = _advanced_cause()[0].lower() + _advanced_cause()[1:]
+    say_failure(f"The local model {cause}, and {reason}.")
+    return None, None
+
+
 def _route_local_first(messages, max_tokens, want_json, local, skip, advanced, cloud):
     wants = (advanced or advanced_mod.forced()) and not local and not advanced_mod.ambient(messages)
     if wants:
@@ -855,7 +937,10 @@ def _route_local_first(messages, max_tokens, want_json, local, skip, advanced, c
                 return text, name
             why = _advanced_cause()
         say_failure(why + ", so this answer is from the local model.")
-    return _route_chain(messages, max_tokens, want_json, True, skip)
+    text, name = _route_chain(messages, max_tokens, want_json, True, skip)
+    if text is None and not local:
+        return _rescue(messages, max_tokens, want_json, cloud, tried=wants)
+    return text, name
 
 
 def _route_chain(messages, max_tokens=PLAN_TOKENS, want_json=True, local=False, skip=(), cloud_only=False):
@@ -883,7 +968,7 @@ def _route_chain(messages, max_tokens=PLAN_TOKENS, want_json=True, local=False, 
                 failed.append(name)
             continue
         if not _room(name, estimate(messages) + max_tokens):
-            print(f"  ({name} has no room left in its minute, trying the next brain)")
+            print(f"  ({name} has no room left " + ("today" if advanced_mod.capped(name) else "in its minute") + ", trying the next brain)")
             continue
         started = time.time()
         text, code = call(messages, max_tokens, want_json)
@@ -950,16 +1035,19 @@ def code(prompt, max_tokens=CODE_TOKENS, system=None):
 
 def _code_local_first(messages, max_tokens):
     """Code is heavy work: advanced when its budget allows (CODE_MODEL first), otherwise the local model with one honest sentence."""
+    tried = False
     if not advanced_mod.ambient(messages):
         why = advanced_mod.budget()
         if not why:
+            tried = True
             text = _code_cloud(messages, max_tokens, cloud_only=True)
             if text:
                 advanced_done(messages, text)
                 return text
             why = _advanced_cause()
         say_failure(why + ", so this answer is from the local model.")
-    return route(messages, max_tokens, want_json=False, local=True)[0] or ""
+    text = route(messages, max_tokens, want_json=False, local=True)[0]
+    return text or _rescue(messages, max_tokens, False, tried=tried)[0] or ""
 
 
 def _code_cloud(messages, max_tokens, cloud_only=False):
@@ -1013,7 +1101,7 @@ def chat_request(text):
     """The messages and token limit a plain chat turn sends, before any provider trims them. `jarvis.doctor --ollama` uses it to make the same call."""
     q = quality()
     if q:
-        history = threads.context(QUALITY_TURNS, skip_last=text) if threads.active() else _turns(plain=True)
+        history = threads.context(QUALITY_TURNS, per_message=CHAT_MESSAGE_CHARS, skip_last=text) if threads.active() else _turns(plain=True)
         system = quality_system(text)
     else:
         history = _turns(plain=True)
@@ -1102,7 +1190,7 @@ def _flatten(messages, specs):
 def _groq_tools(messages, specs, max_tokens):
     """One Groq call with native function calling. Returns (message dict or None, HTTP status)."""
     key = config.get("GROQ_API_KEY")
-    if not key or config.offline():
+    if not key or config.offline() or advanced_mod.capped("groq"):
         return None, 0
     clean = [{k: v for k, v in m.items() if not k.startswith("_")} for m in messages]
     body = {"model": groq_model(), "messages": clean, "tools": specs, "tool_choice": "auto", "temperature": 0.2, "max_tokens": max_tokens}
@@ -1160,16 +1248,22 @@ def tool_turn(messages, specs, max_tokens=PLAN_TOKENS, advanced=False):
             if why:
                 say_failure(why + ", so this answer is from the local model.")
     if not cloud_ok:
-        reply, name = route(_flatten(messages, specs), max_tokens, want_json=bool(specs), local=True)
-        return _plain_turn(reply, name)
+        return _local_plan(messages, specs, max_tokens, tried=bool(advanced or advanced_mod.forced()))
     out = _tool_turn_cloud(messages, specs, max_tokens, cloud_only=local)
     if local and out is None and (advanced or advanced_mod.forced()):
         say_failure(_advanced_cause() + ", so this answer is from the local model.")
-        reply, name = route(_flatten(messages, specs), max_tokens, want_json=bool(specs), local=True)
-        return _plain_turn(reply, name)
+        return _local_plan(messages, specs, max_tokens, tried=True)
     if local and out is not None:
         advanced_done(messages, out["text"] + json.dumps(out["calls"]))
     return out
+
+
+def _local_plan(messages, specs, max_tokens, tried=False):
+    flat = _flatten(messages, specs)
+    reply, name = route(flat, max_tokens, want_json=bool(specs), local=True)
+    if not reply:
+        reply, name = _rescue(flat, max_tokens, bool(specs), tried=tried)
+    return _plain_turn(reply, name)
 
 
 def _plain_turn(reply, name):

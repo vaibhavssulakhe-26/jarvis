@@ -104,7 +104,8 @@ check("2 to 4 GB with no 3B installed falls back to the 1B", brain.pick_ollama_m
 check("embedding models are never chosen", brain.pick_ollama_model(["nomic-embed-text", "llama3.2:1b"], 8.0) == "llama3.2:1b")
 check("only an embedding model installed falls back to the default", brain.pick_ollama_model(["nomic-embed-text:latest"], 8.0) == brain.OLLAMA_DEFAULT)
 os.environ["OLLAMA_MODEL"] = "qwen2.5:7b"
-check("OLLAMA_MODEL in .env overrides the choice", brain.pick_ollama_model(installed, 1.2) == "qwen2.5:7b")
+check("OLLAMA_MODEL in .env overrides the choice when it fits", brain.pick_ollama_model(installed, 12.0) == "qwen2.5:7b")
+check("OLLAMA_MODEL that does not fit gives way to the largest model that does", brain.pick_ollama_model(installed, 1.2) == "llama3.2:1b")
 os.environ["OLLAMA_MODEL"] = "not-installed:9b"
 check("an override that is not installed is ignored", brain.pick_ollama_model(installed, 3.0) == "llama3.2:3b")
 os.environ.pop("OLLAMA_MODEL")
