@@ -169,6 +169,17 @@ def check_ram():
     return item("free memory", PASS, f"{free:.1f} GB free")
 
 
+def check_env_file():
+    """The .env file holds the keys, so it should be readable by its owner only (mode 600)."""
+    path = config.ENV_FILE
+    if config.NO_ENV or not path.exists():
+        return item(".env permissions", PASS, "no .env file")
+    mode = path.stat().st_mode & 0o777
+    if mode & 0o077:
+        return item(".env permissions", WARN, f"mode {mode:o}, others can read it", "Run: chmod 600 .env")
+    return item(".env permissions", PASS, "mode 600")
+
+
 def check_venv():
     expected = (config.ROOT / ".venv").resolve()
     active = Path(sys.prefix).resolve()
@@ -245,6 +256,7 @@ def run(level=None, skip_mic=False):
         check_tts,
         check_ram,
         check_venv,
+        check_env_file,
     ):
         try:
             results.append(make())

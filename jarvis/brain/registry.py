@@ -92,7 +92,7 @@ def configured(pid):
     if pid == "ollama":
         return True
     if pid == "hermes":
-        return brain.hermes_mod.available()
+        return brain.hermes_mod.enabled() and brain.hermes_mod.available()
     if pid == "openrouter" or pid == "groq":
         return key_set(pid)
     return key_set(pid) and bool(base_url(pid))

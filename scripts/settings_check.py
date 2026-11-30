@@ -400,7 +400,7 @@ os.environ.update(EXTRA_PROVIDERS="fakeco, Bad Name!, groq", FAKECO_URL=base2, F
 
 check("extra providers come from EXTRA_PROVIDERS; bad names and built-ins are dropped", registry.extra_names() == ["fakeco"])
 ids = [d["id"] for d in registry.providers()]
-check("the registry lists Ollama, Groq, OpenRouter and the extra one", ids == ["ollama", "groq", "openrouter", "fakeco"])
+check("the registry lists Ollama, Groq, OpenRouter and the extra one", ids == ["ollama", "groq", "openrouter", "hermes", "fakeco"])
 d = {x["id"]: x for x in registry.providers()}
 check("configured follows the keys in .env", d["groq"]["configured"] and d["openrouter"]["configured"] and d["fakeco"]["configured"] and d["ollama"]["configured"])
 os.environ.pop("OPENROUTER_API_KEY")
@@ -422,7 +422,8 @@ with mock.patch("requests.get", lambda *a, **k: calls.append(a) or (_ for _ in (
         mock.patch.object(local.http, "get", lambda *a, **k: calls.append(a) or (_ for _ in ()).throw(AssertionError("ping"))):
     data = registry.providers()
 check("building the provider list makes no network call", not calls)
-check("a provider never called says so", all(x["last_call"] == "not called yet this session" for x in data if x["id"] != "ollama"), str([x["last_call"] for x in data]))
+check("a provider never called says so", all(x["last_call"] == "not called yet this session" for x in data if x["id"] not in ("ollama", "hermes")), str([x["last_call"] for x in data]))
+check("Hermes is listed but off until HERMES is on", not registry.describe("hermes")["configured"])
 brain._record("groq", False, 429)
 check("the last real failure is shown", "failed" in registry.describe("groq")["last_call"] and registry.describe("groq")["level"] == "bad")
 brain._record("groq", True)
@@ -498,7 +499,7 @@ mpg = hub.models
 mpg.refresh(force=True)
 pump(0.1)
 body = " ".join(c["body"].text() for c in mpg.cards.values())
-check("the page has a card per provider", list(mpg.cards) == ["ollama", "groq", "openrouter", "fakeco"])
+check("the page has a card per provider", list(mpg.cards) == ["ollama", "groq", "openrouter", "hermes", "fakeco"])
 check("it says where the keys go, and that they are never entered here", str(config.ENV_FILE) in mpg.keys.text() and ".env" in mpg.keys.text() and "never here" in mpg.keys.text())
 check("a card shows configured, last call, reachable, usage, capabilities and errors", all(w in body for w in ("Configured:", "Last real call:", "Reachable:", "Usage, last 7 days", "Can do:", "Recent errors:")))
 check("roles are shown", mpg.cards["ollama"]["badge"].text() == "PRIMARY" and "ADVANCED" in mpg.cards["groq"]["badge"].text())

@@ -49,7 +49,7 @@ healthy = mock.patch.multiple(doctor, check_wake=lambda: doctor.item("wake word"
                               check_voice=lambda: doctor.item("piper voice", "pass", "fake"))
 with healthy, mock.patch.object(doctor.requests, "get", lambda *a, **k: FakeResponse(["llama3.2:1b"])), \
         mock.patch.object(doctor.shutil, "which", lambda n: "/usr/bin/" + n), mock.patch.object(brain, "_free_gb", lambda: 5.0), \
-        mock.patch.object(doctor.sys, "prefix", str(root / ".venv")):
+        mock.patch("psutil.virtual_memory", lambda: mock.Mock(available=8 * 2 ** 30)), mock.patch.object(doctor.sys, "prefix", str(root / ".venv")):
     results = doctor.run(level=lambda: 0.02)
 names = by_name(results)
 check("the mic, wake word, keys, ollama, mpv, tesseract, browser, voice, ram and venv are all reported",
@@ -89,7 +89,8 @@ check("one broken check does not stop the others", len(survived) >= 10)
 
 spoken = doctor.summary(results)
 check("the spoken summary is short", spoken.count(".") <= 3 and "checks passed" in spoken, spoken)
-with healthy, mock.patch.object(doctor.requests, "get", lambda *a, **k: FakeResponse(["llama3.2:1b"])), mock.patch.object(doctor, "live_level", lambda: 0.02):
+with healthy, mock.patch.object(doctor.requests, "get", lambda *a, **k: FakeResponse(["llama3.2:1b"])), mock.patch.object(doctor, "live_level", lambda: 0.02), \
+        mock.patch("psutil.virtual_memory", lambda: mock.Mock(available=8 * 2 ** 30)):
     said = diag_tools.run_diagnostics({})
 check("'run diagnostics' returns a summary", "checks passed" in said, said)
 

@@ -65,7 +65,7 @@ def today(name):
     return {"calls": int(row.get("calls", 0)), "tokens": int(row.get("tokens", 0))}
 
 
-CAP_NAMES = {"groq": ("groq", "groq-strong"), "openrouter": ("openrouter",)}
+CAP_NAMES = {"groq": ("groq", "groq-strong"), "openrouter": ("openrouter",), "hermes": ("hermes",)}
 WARN_AT = 80
 
 

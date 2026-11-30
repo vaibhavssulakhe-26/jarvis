@@ -124,7 +124,7 @@ def _limit(name):
         return 0
 
 
-TPM = {"groq": _limit("GROQ_TPM") or 8000, "openrouter": _limit("OPENROUTER_TPM")}
+TPM = {"groq": _limit("GROQ_TPM") or 8000, "openrouter": _limit("OPENROUTER_TPM"), "hermes": _limit("HERMES_TPM") or 4000}
 
 
 def estimate(messages):
@@ -582,7 +582,9 @@ def _extra_call(pid):
 def _try_hermes(messages, max_tokens, want_json):
     """One-shot Hermes agent fallback when the cloud brains are limited."""
     if not hermes_mod.enabled() or not hermes_mod.available():
-        return None, -2
+        return None, 0
+    messages = hermes_mod.bound(messages)
+    _sent("hermes", messages, max_tokens)
     text = hermes_mod.ask(messages, max_tokens, want_json)
     if text and (not want_json or _extract_json(text) is not None):
         _record("hermes", True, 200)
@@ -657,7 +659,12 @@ def _unusable(name, now):
     """Why a provider cannot be asked right now (offline mode, no key, rate limited), or ''."""
     if config.offline():
         return "off in offline mode"
-    if name != "ollama" and not config.get(name.upper() + "_API_KEY"):
+    if name == "hermes":
+        if not hermes_mod.enabled():
+            return "is switched off (HERMES is not on)"
+        if not hermes_mod.available():
+            return "is not installed"
+    elif name != "ollama" and not config.get(name.upper() + "_API_KEY"):
         return "has no key set"
     if advanced_mod.capped(name):
         return "has reached its daily cap, so it rests until tomorrow"

@@ -183,7 +183,8 @@ check("setup.py only names tools to check for", not re.search(r"subprocess\.\w+\
 
 # ---- profiles ----
 def paths(profile):
-    env = {**os.environ, "JARVIS_PROFILE": profile}
+    env = {**os.environ, "JARVIS_PROFILE": profile, "JARVIS_ENV_DIR": str(envdir)}
+    env.pop("JARVIS_NO_ENV", None)
     env.pop("JARVIS_DATA", None)
     env.pop("USER_NAME", None)
     out = subprocess.run([sys.executable, "-c", "from jarvis.core import config, state; print(config.DATA); print(config.RUNTIME); print(state.PATH); print(config.get('USER_NAME'))"],
@@ -191,12 +192,10 @@ def paths(profile):
     return out.stdout.split("\n")
 
 
-try:
-    (root / ".env.platformcheckzz").write_text("USER_NAME=Zed\n")
-    default, zed = paths(""), paths("platformcheckzz")
-    other = paths("other")
-finally:
-    (root / ".env.platformcheckzz").unlink(missing_ok=True)
+envdir = Path(tempfile.mkdtemp(prefix="jarvis-envdir-"))
+(envdir / ".env.platformcheckzz").write_text("USER_NAME=Zed\n")
+default, zed = paths(""), paths("platformcheckzz")
+other = paths("other")
 check("the default profile keeps data/ as it was", default[0] == str(root / "data"))
 check("a profile has its own data, runtime and state folders", zed[0] == str(root / "data/profiles/platformcheckzz") and zed[1].endswith("jarvis/platformcheckzz")
       and zed[2].endswith("jarvis/platformcheckzz/state.json") and zed[0] != other[0] and zed[2] != other[2], zed)

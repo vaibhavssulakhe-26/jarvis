@@ -7,10 +7,16 @@ from .. import platform
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 MODELS = ROOT / "models"
-ENV_FILE = ROOT / ".env"
+ENV_DIR = Path(os.environ.get("JARVIS_ENV_DIR") or ROOT)
+ENV_FILE = ENV_DIR / ".env"
+
+
+# JARVIS_NO_ENV=1 (set by the check runner) skips the automatic read of .env files; JARVIS_ENV_DIR moves them to another folder
+NO_ENV = os.environ.get("JARVIS_NO_ENV", "") not in ("", "0")
 
 
 def _read_env(path):
+    """Set variables from an env file without overriding the real environment."""
     try:
         lines = path.read_text(encoding="utf-8").splitlines()
     except FileNotFoundError:
@@ -26,7 +32,7 @@ def _read_env(path):
 def _profile_name():
     """JARVIS_PROFILE from the environment, or from the base .env. Letters, digits, dash and underscore only."""
     name = os.environ.get("JARVIS_PROFILE", "")
-    if not name:
+    if not name and not NO_ENV:
         try:
             m = re.search(r"^JARVIS_PROFILE\s*=\s*(\S+)", ENV_FILE.read_text(encoding="utf-8"), re.M)
             name = m.group(1).strip("\"'") if m else ""
@@ -40,8 +46,10 @@ PROFILE = _profile_name()
 
 def load_env():
     """A profile's own file (.env.<profile>) is read first, so its USER_NAME and the like win over the shared .env."""
+    if NO_ENV:
+        return
     if PROFILE:
-        _read_env(ROOT / f".env.{PROFILE}")
+        _read_env(ENV_DIR / f".env.{PROFILE}")
     _read_env(ENV_FILE)
 
 
@@ -56,6 +64,19 @@ def get(name, default=""):
     if value is None and name.startswith("JARVIS_"):
         value = os.environ.get("ANA_" + name[len("JARVIS_"):])
     return (default if value is None else value).strip()
+
+
+def safe_int(name, default, lo=None, hi=None):
+    """An integer setting that never raises: a missing, empty or malformed value gives the default, and the result is kept within lo and hi."""
+    try:
+        value = int(float(get(name, str(default)) or default))
+    except (TypeError, ValueError):
+        value = int(default)
+    if lo is not None:
+        value = max(lo, value)
+    if hi is not None:
+        value = min(hi, value)
+    return value
 
 
 def stt_cloud():

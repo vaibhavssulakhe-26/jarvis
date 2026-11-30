@@ -16,6 +16,8 @@ os.environ["XDG_STATE_HOME"] = scratch
 os.environ["XDG_RUNTIME_DIR"] = scratch
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 os.environ["BRAIN_MODE"] = "hybrid"
+os.environ.setdefault("GROQ_API_KEY", "gsk_stop_check_value_123456")
+os.environ.setdefault("OPENROUTER_API_KEY", "sk-or-stop-check-value-123456")
 
 from jarvis.actions import tools  # noqa: E402,F401
 from jarvis.core import main, state  # noqa: E402

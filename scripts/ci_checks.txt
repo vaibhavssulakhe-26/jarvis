@@ -64,3 +64,5 @@ voice_pipeline_check
 quickbar_check linux
 pill_check linux
 glass_check linux
+secrets_check
+hermes_check

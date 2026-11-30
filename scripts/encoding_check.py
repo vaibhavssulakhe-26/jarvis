@@ -18,7 +18,7 @@ os.environ["XDG_STATE_HOME"] = str(tmp / "state")
 os.environ["XDG_RUNTIME_DIR"] = str(tmp / "run")
 os.environ["CODE_WORKSPACE"] = str(tmp / "work")
 os.environ["JARVIS_DASH_TEST"] = "1"
-os.environ.pop("GROQ_API_KEY", None)
+os.environ["GROQ_API_KEY"] = "gsk_encoding_check_value_123456"
 os.environ.pop("OPENROUTER_API_KEY", None)
 root = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(root))
