@@ -5,7 +5,7 @@ import re
 
 MARGIN = 1.8
 MIN_LEVEL = 0.03
-LEARN_BLOCKS = 5
+LEARN_BLOCKS = 3
 LOUD_BLOCKS = 3
 COOLDOWN = 0.4
 STOP_WORDS = re.compile(r"^(?:please )?(?:jarvis )?(?:stop(?: it| that| talking| playing| the (?:music|video|song))?|quiet|enough|shut up|"

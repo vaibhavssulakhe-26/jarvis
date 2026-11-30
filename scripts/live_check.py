@@ -132,5 +132,5 @@ os.environ["VOICE_SPEED"] = "1.15"
 check("VOICE_SPEED shortens the phoneme length", voices.length_scale() < 0.82, voices.length_scale())
 os.environ.pop("VOICE_SPEED")
 check("quality ranks high above medium", voices.quality("en_US-x-high") > voices.quality("en_US-x-medium") > voices.quality("en_US-x-low"))
-check("spoken replies keep at most three sentences", speech.shorten("One. Two. Three. Four.") == "One. Two. Three.")
+check("spoken replies keep at most five sentences", speech.shorten("One. Two. Three. Four. Five. Six.") == "One. Two. Three. Four. Five.")
 sys.exit(1 if bad else 0)

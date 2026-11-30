@@ -53,7 +53,8 @@ def set_speed(value):
 
 def length_scale():
     """Piper phoneme length: 0.92 is a little brisker than the model default; a speed above 1 speaks faster."""
-    return round(0.92 / speed(), 3)
+    from ..core import presets
+    return round(0.92 / (speed() * presets.get()["speed"]), 3)
 
 
 def english():

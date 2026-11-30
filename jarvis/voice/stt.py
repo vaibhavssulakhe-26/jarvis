@@ -1,7 +1,9 @@
 """Speech to text: faster-whisper on this laptop, or Groq's hosted Whisper if STT=groq."""
 import io
+import random
 import re
 import threading
+import time
 import wave
 
 import numpy as np
@@ -12,7 +14,15 @@ from ..core.http import ThreadSession
 
 SR = 16000
 GROQ_URL = "https://api.groq.com/openai/v1/audio/transcriptions"
-CLOUD = config.stt_cloud()
+RETRY_STATUS = (429, 500, 502, 503, 504)
+TIMEOUT = 15
+
+
+def cloud():
+    """Whether this call goes to Groq. Read from the settings every time, so switching STT or offline mode takes effect on the next sentence."""
+    return config.stt_cloud()
+
+
 _http = ThreadSession()
 _whisper = [None]
 _lock = threading.Lock()
@@ -91,7 +101,7 @@ def _model():
 
 
 def warm():
-    if not CLOUD:
+    if not cloud():
         threading.Thread(target=_model, daemon=True).start()
 
 
@@ -102,36 +112,58 @@ def _local(audio, language=None):
         initial_prompt=_prompt(), beam_size=1, condition_on_previous_text=False,
         no_speech_threshold=0.6, without_timestamps=True)
     text = " ".join(s.text.strip() for s in segments).strip()
-    if not language and not lang.allowed(getattr(info, "language", "")):
+    if not language and _retry_in_english(getattr(info, "language", ""), text):
         print(f"  (heard {info.language}, trying English instead)")
         return _local(audio, "en")
     return text
 
 
-def _groq(audio, language=None):
+def _retry_in_english(detected, text):
+    """One more pass in English when the detected language is not one Jarvis speaks. It is capped at one: the retry names its language, so it cannot
+    repeat. Short English commands are often labelled as another language and must not be answered in it, so the text alone is not trusted."""
+    return not lang.allowed(detected)
+
+
+def _groq_once(audio, language):
+    """One request. Returns (body dict or None, status): status 0 is a network error or timeout, -1 means no key."""
     key = config.get("GROQ_API_KEY")
     if not key or config.offline():
-        return None
-    language = lang.listening() if language is None else language
+        return None, -1
+    data = {"model": config.get("STT_MODEL", "whisper-large-v3"), "temperature": "0",
+            "response_format": "json" if language else "verbose_json", "prompt": _prompt()}
+    if language:
+        data["language"] = language
     try:
-        data = {"model": config.get("STT_MODEL", "whisper-large-v3"), "temperature": "0",
-                "response_format": "json" if language else "verbose_json", "prompt": _prompt()}
-        if language:
-            data["language"] = language
-        r = _http.post(
-            GROQ_URL, headers={"Authorization": "Bearer " + key},
-            files={"file": ("command.wav", wav_bytes(audio), "audio/wav")}, data=data, timeout=15)
-        if r.status_code >= 400:
-            print(f"  (cloud speech unavailable: HTTP {r.status_code})")
-            return None
-        body = r.json()
-        if not language and not lang.allowed(body.get("language")):
-            print(f"  (heard {body.get('language')}, trying English instead)")
-            return _groq(audio, "en")
-        return str(body.get("text", "")).strip()
+        r = _http.post(GROQ_URL, headers={"Authorization": "Bearer " + key},
+                       files={"file": ("command.wav", wav_bytes(audio), "audio/wav")}, data=data, timeout=TIMEOUT)
     except Exception as e:
         print(f"  (cloud speech unavailable: {type(e).__name__})")
+        return None, 0
+    if r.status_code >= 400:
+        print(f"  (cloud speech unavailable: HTTP {r.status_code})")
+        return None, r.status_code
+    try:
+        return r.json(), 200
+    except ValueError:
+        return None, -2
+
+
+def _groq(audio, language=None):
+    """Groq's Whisper with one bounded, jittered retry for a timeout, a 429 or a 5xx. Returns the text, or None to fall back to the local model."""
+    language = lang.listening() if language is None else language
+    body, status = _groq_once(audio, language)
+    if body is None and status in (0, *RETRY_STATUS):
+        pause = 0.3 + random.random() * 0.5
+        print(f"  (cloud speech {'timed out' if status == 0 else 'answered HTTP ' + str(status)}; trying once more in {pause:.1f} s)")
+        time.sleep(pause)
+        body, status = _groq_once(audio, language)
+    if body is None:
         return None
+    text = str(body.get("text", "")).strip()
+    if not language and _retry_in_english(body.get("language"), text):
+        print(f"  (heard {body.get('language')}, trying English instead)")
+        return _groq(audio, "en")
+    return text
 
 
 def transcribe(audio):
@@ -150,7 +182,7 @@ def _transcribe(audio):
     if 0.0005 < level < 0.3:
         audio = np.clip(audio * min(20.0, 0.4 / level), -1.0, 1.0)
     save_last(audio)
-    if CLOUD:
+    if cloud():
         text = _groq(audio)
         if text is not None:
             return text

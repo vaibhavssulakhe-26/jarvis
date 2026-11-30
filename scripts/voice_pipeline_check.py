@@ -23,6 +23,7 @@ os.environ.pop("GEMINI_TTS_DAILY_CALLS", None)
 os.environ.pop("GEMINI_TTS_DAILY_CHARS", None)
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from jarvis.voice import ears as _ears  # noqa: E402,F401  (imported before Popen is faked: sounddevice looks up PortAudio with it)
 from jarvis import doctor  # noqa: E402
 from jarvis.actions import events, stats  # noqa: E402
 from jarvis.brain import advanced, brain, local  # noqa: E402
@@ -241,11 +242,11 @@ check("a reply that finishes after a barge-in is shown but not spoken", not synt
 
 # more / go on
 reset()
-voice.say("One is here. Two is here. Three is here. Four is here. Five is here.")
-check("the sentences past three are kept for 'more'", voice.has_more() and voice.MORE == ["Four is here.", "Five is here."], voice.MORE)
+voice.say("One is here. Two is here. Three is here. Four is here. Five is here.", limit=3)
+check("the sentences past the limit are kept for 'more'", voice.has_more() and voice.MORE == ["Four is here.", "Five is here."], voice.MORE)
 wait_for(lambda: not voice.busy(), 3)
 reset()
-voice.say("One is here. Two is here. Three is here. Four is here. Five is here.")
+voice.say("One is here. Two is here. Three is here. Four is here. Five is here.", limit=3)
 wait_for(lambda: not voice.busy(), 3)
 del synthed[:]
 check("'more' speaks the rest", voice.more() and wait_for(lambda: [t for t, _, _ in synthed] == ["Four is here.", "Five is here."], 2), synthed)
@@ -264,8 +265,22 @@ while time.time() < end and (voice.busy() or not opened):
     gate.feed(0.02, voice.SPEAKING.is_set(), time.time())
     time.sleep(0.005)
 check("the microphone is told 'speaking' for the whole queue", all(opened[:-1]), opened.count(False))
-ears_src = (Path(__file__).resolve().parent.parent / "jarvis" / "voice" / "ears.py").read_text(encoding="utf-8")
-check("the ears read the same flag for the echo gate", "voice.SPEAKING.is_set()" in ears_src and "self.gate.feed(" in ears_src)
+class _NoModel:
+    def predict(self, block):
+        return {}
+
+    def reset(self):
+        pass
+
+
+_ears.Ears._load_wake = lambda self: _NoModel()
+_e = _ears.Ears(lambda *a: False)
+_fed = []
+_e.gate = type("G", (), {"feed": lambda self, rms, on, now: _fed.append(on) or False})()
+voice.SPEAKING.set()
+_e.listen_step(__import__("numpy").zeros(_ears.BLOCK, dtype="int16"))
+voice.SPEAKING.clear()
+check("the listening loop runs during speech and the echo gate is told the output is on", _fed == [True], str(_fed))
 
 # ---------------- the cloud voice ----------------
 voice.synth = real_synth

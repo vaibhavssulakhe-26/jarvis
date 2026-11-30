@@ -11,7 +11,7 @@ from datetime import datetime, timedelta
 
 from ..actions import apps, browser, events, web_agent, capabilities, clipwatch, coder, files, mail, modeler, mpvctl, play, procs, study, tools
 from ..brain import advanced, agent, brain, companion
-from . import config, refs, state
+from . import config, refs, state, thinking
 from .errors import Ask
 from .. import holo, telegram, traces
 from ..research import live as research_live, topic as research_topic, wiki as research_wiki
@@ -176,7 +176,11 @@ def run_tool(action, args, spoken):
                 return
             PENDING.clear()
             PENDING.update({"action": action, "args": args, "until": time.time() + 60})
-            voice.say(question + " Say yes or no.")
+            _log_confirm(action, "asked")
+            if action in IRREVERSIBLE:
+                voice.say(question + f" This cannot be undone. Say yes, {IRREVERSIBLE[action][0]}, to go ahead, or no.")
+            else:
+                voice.say(question + " Say yes or no.")
             return
     do_tool(action, args, spoken)
 
@@ -185,6 +189,20 @@ YES_WORDS = {"yes", "yeah", "yep", "yup", "sure", "ok", "okay", "confirm", "conf
 NO_START = {"no", "nope", "cancel", "stop", "never", "abort"}
 EXTRA_FILLER = YES_WORDS | {"go", "ahead", "do", "it", "please", "sir", "save", "this", "that", "as", "a", "note", "the", "jarvis"}
 _last_confirm = [0.0]
+# Actions that cannot be taken back. A bare "yes" is not enough for these: the answer must also name the action (any of the words), so a stray
+# "yes" or a misheard word cannot trigger them. The first word is the one Jarvis suggests.
+IRREVERSIBLE = {
+    "shutdown": ("shut down", "shut", "shutdown", "power"), "restart": ("restart", "reboot"), "delete_note": ("delete", "remove"),
+    "forget": ("forget", "delete", "remove"), "message_contact": ("send", "message"), "send_screenshot": ("send", "screenshot"),
+    "browse_click": ("click", "submit", "buy", "pay", "order", "place", "send", "delete"),
+}
+
+
+def _log_confirm(action, outcome):
+    """Every confirmation asked, given, refused or left to expire is logged with the tool name only; the arguments may hold names or message text."""
+    print(f"  (confirmation {outcome}: {action})")
+    traces.note(confirm=f"{action}:{outcome}")
+    events.emit("sys", f"confirmation {outcome}: {action}")
 
 
 def _verdict(words):
@@ -199,24 +217,31 @@ def _verdict(words):
 
 
 def check_pending(text):
-    """True if this sentence answered a pending yes or no question. The question is used up either way."""
+    """True if this sentence answered a pending yes or no question. A yes or no uses the question up. Text that is neither leaves the question open
+    until it times out (a cough, a misheard word or a new command must not cancel it, and must not confirm it). An irreversible action needs the
+    action named in the yes."""
     if not PENDING or getattr(REMOTE, "gate", None):
         return False
     if time.time() > PENDING["until"]:
+        _log_confirm(PENDING.get("action", "?"), "expired")
         PENDING.clear()
         return False
     words = re.findall(r"[a-z]+", text.lower())
     verdict = _verdict(words)
-    verb = str(PENDING.get("action", "")).split("_")[0]
+    action, args = PENDING["action"], PENDING["args"]
+    verb = str(action).split("_")[0]
     if verdict is None and verb and verb in words[:3] and not set(words) - {verb, "it", "this", "that", "window", "the", "please", "now", "do"}:
         verdict = "yes"
     if verdict is None:
-        PENDING.clear()
-        print("  (the pending action was cancelled)")
         return False
-    action, args = PENDING["action"], PENDING["args"]
+    if verdict == "yes" and action in IRREVERSIBLE and not set(IRREVERSIBLE[action]) & set(words) and not any(w in " ".join(words) for w in IRREVERSIBLE[action]):
+        PENDING["until"] = time.time() + 30
+        _log_confirm(action, "needs the action named")
+        voice.say(f"That cannot be undone, so say it with the action: yes, {IRREVERSIBLE[action][0]}. Or say no.")
+        return True
     PENDING.clear()
     _last_confirm[0] = time.time()
+    _log_confirm(action, "given" if verdict == "yes" else "refused")
     if verdict == "no":
         browser.forget_downloads()
         voice.say("Okay, cancelled.")
@@ -759,12 +784,14 @@ def _handle(text, via_wake=True):
         voice.say(held)
         return True
     state.update(activity="thinking", activity_at=time.time(), touched_at=time.time())
+    ack = None
     try:
         if direct(text):
             return bool(PENDING) or files.waiting() or play.asking() or study.waiting() or coder.asking() or interview.waiting()
         if fast_path(text):
             return False
         t0 = time.time()
+        ack = thinking.Ack(voice.say, busy=voice.SPEAKING.is_set)
         names = agent.pick(text)
         remote = getattr(REMOTE, "gate", None)
         asked = False
@@ -790,6 +817,7 @@ def _handle(text, via_wake=True):
                     line = ""
         except Ask as e:
             line = str(e)
+        ack.stop()
         print(f"  [brain {time.time() - t0:.1f}s ~{brain.take_tokens()} tokens]")
         if line is None:
             traces.fail("no brain")
@@ -799,6 +827,8 @@ def _handle(text, via_wake=True):
             voice.say(line)
         return bool(PENDING) or files.waiting() or asked or line.rstrip().endswith("?")
     finally:
+        if ack:
+            ack.stop()
         if not voice.SPEAKING.is_set():
             state.update(activity="idle", activity_at=time.time())
 

@@ -1,10 +1,11 @@
 """Text-to-speech engines. Piper (offline, the default) is in voice.py. gemini_tts is optional and sends the sentence to Google, so it runs only when the
 engine is chosen AND "Cloud voice sends reply text to Google" is on AND the key is set, and never for text from notes, contacts, email, briefings, memory, files or
-anything with a masked phone number or address (`allowed`). A failure or a wait over 8 seconds falls back to Piper for that sentence. Calls and characters are counted
+anything with a masked phone number or address (`allowed`). A failure or a wait over about 2 seconds (GEMINI_TTS_TIMEOUT_MS) falls back to Piper for that sentence. Calls and characters are counted
 per day in data/tts-usage.json; a limit from .env or an HTTP 429 stops the cloud voice until tomorrow. The key is read from .env only and never logged or shown.
 API shape (Gemini Interactions API, docs at aistudio.google.com/docs/speech-generation): POST /v1beta/interactions, x-goog-api-key, input text with a speech_metadata
 style annotation, response_format audio, generation_config.speech_config voice; the reply holds base64 audio (24 kHz mono 16-bit WAV) in steps[].content[].data."""
 import base64
+import concurrent.futures
 import hashlib
 import shutil
 import threading
@@ -12,11 +13,10 @@ import time
 import wave
 from datetime import datetime
 
-import requests
-
 from .. import redact
 from ..actions import events
-from ..core import config, jsonfile, lang, persona
+from ..core import config, jsonfile, lang, persona, presets
+from ..core.http import ThreadSession
 
 ENGINES = {"piper": "Piper (offline)", "gemini_tts": "Gemini TTS (cloud)"}
 DEFAULT_ENGINE = "piper"
@@ -26,7 +26,7 @@ VOICES = ("Achird", "Puck", "Charon", "Kore", "Fenrir", "Leda", "Orus", "Aoede",
 DEFAULT_VOICE = "Achird"
 DEFAULT_MODEL = "gemini-3.8-flash-lite-tts"
 URL = "https://generativelanguage.googleapis.com/v1beta/interactions"
-TIMEOUT = 8
+TIMEOUT = min(8.0, max(0.5, config.safe_int("GEMINI_TTS_TIMEOUT_MS", 2000, 500, 8000) / 1000))  # one deadline for the whole cloud request, in seconds
 CACHE_MAX_CHARS = 60
 CACHE_FILES = 30
 WARN_AT = 80
@@ -40,7 +40,8 @@ WARNING = ("Cloud voice sends each reply sentence to Google to be turned into sp
 
 _lock = threading.Lock()
 _said = {"fallback": 0.0, "blocked": "", "warned": set()}
-_http = requests.Session()
+_http = ThreadSession()
+_pool = concurrent.futures.ThreadPoolExecutor(max_workers=2, thread_name_prefix="cloud-tts")
 
 
 class EngineError(Exception):
@@ -144,7 +145,9 @@ def _warn():
 
 def style(level=None):
     """The delivery instruction for the current humour level."""
-    return STYLES.get(level or persona.spoken_level(), STYLES["normal"])
+    base = STYLES.get(level or persona.spoken_level(), STYLES["normal"])
+    tone = presets.get()["tone"]
+    return f"{tone}; {base}" if tone else base
 
 
 def private(text):
@@ -200,34 +203,31 @@ def request_body(text, voice, level=None):
             "generation_config": {"speech_config": [{"voice": voice}]}}
 
 
-def _call(text, voice):
-    """One request, bounded by TIMEOUT seconds in total. Returns WAV bytes or raises EngineError."""
-    box = {}
-
-    def go():
-        try:
-            r = _http.post(URL, headers={"x-goog-api-key": config.get("GEMINI_API_KEY"), "Content-Type": "application/json"},
-                           json=request_body(text, voice), timeout=(3, TIMEOUT))
-            box["status"] = r.status_code
-            if r.status_code < 400:
-                box["audio"] = parse_audio(r.json())
-        except EngineError as e:
-            box["error"] = str(e)
-        except Exception as e:
-            box["error"] = type(e).__name__
-
-    t = threading.Thread(target=go, daemon=True)
-    t.start()
-    t.join(TIMEOUT)
-    if t.is_alive():
-        raise EngineError(f"timed out after {TIMEOUT} seconds")
-    if box.get("status") == 429:
+def _request(text, voice, budget):
+    r = _http.post(URL, headers={"x-goog-api-key": config.get("GEMINI_API_KEY"), "Content-Type": "application/json"},
+                   json=request_body(text, voice), timeout=(min(1.0, budget), budget))
+    if r.status_code == 429:
         raise EngineError("limit")
-    if box.get("status", 200) >= 400:
-        raise EngineError(f"answered HTTP {box['status']}")
-    if "error" in box:
-        raise EngineError(box["error"])
-    return box["audio"]
+    if r.status_code >= 400:
+        raise EngineError(f"answered HTTP {r.status_code}")
+    return parse_audio(r.json())
+
+
+def _call(text, voice):
+    """One request on a pooled thread (so its HTTP session is reused), bounded by one monotonic deadline of TIMEOUT seconds in total. A late answer
+    is dropped: nothing it does can touch the caller. Returns WAV bytes or raises EngineError."""
+    budget = float(TIMEOUT)
+    end = time.monotonic() + budget
+    future = _pool.submit(_request, text, voice, budget)
+    try:
+        return future.result(timeout=max(0.05, end - time.monotonic()))
+    except concurrent.futures.TimeoutError:
+        future.cancel()
+        raise EngineError(f"timed out after {budget:g} seconds")
+    except EngineError:
+        raise
+    except Exception as e:
+        raise EngineError(type(e).__name__)
 
 
 def _cache_dir():

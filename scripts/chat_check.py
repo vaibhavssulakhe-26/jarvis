@@ -208,7 +208,7 @@ with mock.patch.object(voice._queue, "put", queued.append), mock.patch.object(vo
         mock.patch.object(voice.voices, "current_path", lambda: "x"):
     voice.say("One is here. Two is here. Three is here. Four is here. Five is here.", skip=1, limit=4)
     check("the rest is spoken after the first sentence, up to four", queued and queued[-1][1] == "Two is here. Three is here. Four is here.", str(queued))
-check("normal replies stay at three sentences", speech.shorten("A one. B two. C three. D four.") == "A one. B two. C three.")
+check("normal replies stay at five sentences", speech.shorten("A one. B two. C three. D four. E five. F six.") == "A one. B two. C three. D four. E five.")
 check("quality replies allow four", speech.shorten("A one. B two. C three. D four. E five.", 4) == "A one. B two. C three. D four.")
 
 # ---------- file questions ----------

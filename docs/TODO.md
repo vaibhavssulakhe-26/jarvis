@@ -10,8 +10,12 @@ Source: the improvement report (Documents/Learning file/JARVIS-IMPROVEMENT-REPOR
 - Stage B (in review): request deadline through every provider and stream, partial streams fall through, local replies stream, one 429 helper with clamped waits,
   budget checks on code, vision and every direct call, per-thread token counter, thread-local sessions, `safe_int` for all numeric settings, `scripts/stream_check.py`.
 
+- Stage C (in review): barge-in with a worker thread and a runtime check, listener survives exceptions, voice timeouts (STT per call and one retry, cloud TTS 2 s deadline), media poll off the listening thread,
+  chime fix, streamed speech survives formatting (5 sentences), missing wake model falls back to push to talk, irreversible confirmations, persona presets with the optional thinking line.
+  Not done in stage C: one long-lived audio sink (the player is one process per sentence; a change touches the whole queue, so it needs its own phase);
+  wake-word aliases from `WAKE_WORD=alexa` are untouched (report item "intersect aliases with NAME_ALIASES").
+
 ## Next
-- Stage C: barge-in, voice timeouts, streamed speech, confirmations, persona presets.
 - Stage D: pill label, one state resolver, 14b accessibility text events ("qt.accessibility.atspi: Received text event for invalid interface" while
   replies stream: find the widget that posts text updates for a dead object and fix the cause, no log filter), move every page into the glass window,
   delete the old UI.

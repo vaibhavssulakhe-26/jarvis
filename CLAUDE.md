@@ -448,3 +448,14 @@ the `@tool` decorator; modules with their own tools are imported at the bottom o
   without marking it down. `core/http.py` (`ThreadSession`) gives each thread its own requests session in `brain` and `stt`. `config.safe_int(name, default, lo, hi)` reads every numeric setting; `config.NUMERIC` and the doctor line
   `numeric settings` name malformed ones. `scripts/stream_check.py` (fake streams) covers all of this.
 
+- Live voice (stage C): `Ears._finish` hands each utterance to `_submit`: one worker thread runs `_handle` (so `on_command` and `voice.wait()` never block the audio loop); a spoken stop during output runs on its own thread at once.
+  The worker changes the loop's state only through `_post` (applied by `_step` between blocks). `listen_step` wraps `_step` (an exception is logged by type and never ends the listener); wake word, Talk button / talk key and the echo gate
+  (`LEARN_BLOCKS` 3) all interrupt a reply while it speaks. A missing wake model gives `NoWake` (push to talk only). The waiting chime plays only after a quiet moment and no longer deafens the mic (`chime_until`); media status is polled by a
+  background thread. `stt.cloud()` is read per call, `_groq` retries once on a timeout, 429 or 5xx; an unknown detected language costs exactly one extra pass in English. Cloud TTS has one monotonic deadline (`GEMINI_TTS_TIMEOUT_MS`, 2000)
+  on a pooled thread. `stream.Streamer` treats line breaks, bullets and markdown as formatting (only code fences and table rows end the spoken part); `SHORT_SENTENCES` and `QUALITY_SENTENCES` are 5, "more" speaks the rest.
+- Confirmations (stage C): `main.IRREVERSIBLE` actions (shutdown, restart, delete_note, forget, message_contact, send_screenshot, browse_click) need the action named in the yes; text that is neither yes nor no leaves the question open
+  until it times out; `_log_confirm` records every step with the tool name only (print, trace field `confirm`, Activity line).
+- Persona presets: `core/presets.py` (JARVIS, FRIDAY, KAREN, E.D.I.T.H. plus the default) bind prompt wording (`persona.prompt`), the preferred installed voice (`presets.select`), a speed factor (`voices.length_scale`), the cloud voice tone
+  (`tts.style`) and the short "thinking" line. Saved in settings.json "persona" (`preset`, `ack`). `core/thinking.py` (`Ack`, off by default) says that line when nothing has been streamed or spoken after 1.5 s. Checks: `barge_check`,
+  `voice_timeout_check`, `preset_check`, `confirm_check`.
+

@@ -89,6 +89,7 @@ class Fake:
 
 
 def make_ears(heard):
+    ears.Ears.sync = True
     ears.Ears._load_wake = lambda self: Fake()
     e = ears.Ears(lambda text, via: heard.append((text, via)) or False)
     e._after = lambda s: None

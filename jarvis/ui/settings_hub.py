@@ -9,7 +9,7 @@ from PyQt6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QFrame, QH
                              QStackedWidget, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
 from ..brain import registry
-from ..core import config, lang, persona, profile
+from ..core import config, lang, persona, presets, profile
 from ..memory import controls, manager
 from ..voice import tts, voices
 from . import design
@@ -380,6 +380,17 @@ class CustomizePage(Section):
             self.personality.addItem(name, key)
         self.personality.currentIndexChanged.connect(lambda: profile.save(personality=self.personality.currentData()))
         b.addLayout(row(self.personality, stretch=0))
+        b.addWidget(label("Persona preset (wording, voice and speed)", dim=True, size=12))
+        self.preset = QComboBox()
+        self.preset.setAccessibleName("Persona preset")
+        for key, p in presets.PRESETS.items():
+            self.preset.addItem(f"{p['name']}: {p['about']}", key)
+        self.preset.currentIndexChanged.connect(lambda: presets.select(self.preset.currentData()))
+        b.addLayout(row(self.preset, stretch=0))
+        self.ack = QCheckBox("Say a short line (such as One moment.) when an answer takes more than a second and a half")
+        self.ack.setAccessibleName("Thinking acknowledgement")
+        self.ack.toggled.connect(lambda on: persona.save(ack=on))
+        b.addWidget(self.ack)
         b.addWidget(label("Humour level", dim=True, size=12))
         self.humour = QComboBox()
         self.humour.setAccessibleName("Humour level")
@@ -434,7 +445,7 @@ class CustomizePage(Section):
     def load(self):
         """Put the saved values into the controls without triggering a save."""
         s = design.settings()
-        widgets = [self.theme, self.background, self.intensity, self.chat_size, self.chat_density, self.personality, self.voice, self.speed, self.humour, self.persona_cloud,
+        widgets = [self.theme, self.background, self.intensity, self.chat_size, self.chat_density, self.personality, self.voice, self.speed, self.humour, self.persona_cloud, self.preset, self.ack,
                    self.engine, self.gemini_voice, self.cloud_voice] + list(self.globe.values())
         for w in widgets:
             w.blockSignals(True)
@@ -458,6 +469,8 @@ class CustomizePage(Section):
         cur, per = tts.load(), persona.load()
         self.humour.setCurrentIndex(max(0, self.humour.findData(per["humour"])))
         self.persona_cloud.setChecked(per["cloud"])
+        self.preset.setCurrentIndex(max(0, self.preset.findData(per["preset"])))
+        self.ack.setChecked(per["ack"])
         self.engine.setCurrentIndex(max(0, self.engine.findData(cur["engine"])))
         self.gemini_voice.setCurrentIndex(max(0, self.gemini_voice.findData(cur["gemini_voice"])))
         self.cloud_voice.setChecked(cur["cloud_voice"])

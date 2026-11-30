@@ -7,6 +7,7 @@ import queue
 import random
 import re
 import subprocess
+import threading
 import time
 import traceback
 
@@ -126,6 +127,16 @@ def followup_seconds():
         return gate.FOLLOWUP_SECONDS
 
 
+class NoWake:
+    """Stands in for the wake word model when none is installed: it never fires, so push to talk and the Talk button are the only ways in."""
+
+    def predict(self, block):
+        return {}
+
+    def reset(self):
+        pass
+
+
 def media_playing():
     """Music or video is audible: Jarvis's own player, or any media player the system reports as playing."""
     if mpvctl.playing():
@@ -143,11 +154,26 @@ class Ears:
     floor = 0.0
     source = "wake"  # what started the recording being made: wake, ptt or followup
     output_seen = False  # music or Jarvis's own voice was playing during it
+    phase = None
+    posted = None
+    jobs = None
+    worker = None
+    oww_lock = threading.Lock()
+    step_errors, error_said, chime_until = 0, 0.0, 0.0
+    _media_thread = None
+    sync = False  # True runs each command on the listening thread (the older behaviour); the checks that test gating alone use it
 
     def __init__(self, on_command):
         """on_command(text, via_wake) runs for each command; return True if you expect a reply."""
         self.on_command = on_command
         self.q = queue.Queue(maxsize=400)
+        self.jobs = queue.Queue()
+        self.posted = collections.deque()
+        self.worker = None
+        self.oww_lock = threading.Lock()
+        self.step_errors, self.error_said = 0, 0.0
+        self._media_thread = None
+        self.chime_until = 0.0
         self.noise = collections.deque(maxlen=600)
         self.pre = collections.deque(maxlen=3)
         self._init_echo()
@@ -198,7 +224,9 @@ class Ears:
         from openwakeword.model import Model
         files = config.wake_files()
         if not files:
-            raise SystemExit("No wake word model in " + str(config.MODELS))
+            print("  (no wake word model in " + str(config.MODELS) + ": hold the talk key or use the Talk button)")
+            events.emit("sys", "No wake word model found, so use the Talk button or the talk key instead of the wake word.")
+            return NoWake()
         real = onnxruntime.InferenceSession
 
         def cpu_session(*a, **kw):
@@ -221,6 +249,10 @@ class Ears:
         except queue.Full:
             pass
 
+    def _predict(self, block):
+        with self.oww_lock:
+            return self.oww.predict(block)
+
     def _drain(self):
         while True:
             try:
@@ -232,7 +264,8 @@ class Ears:
         fn = getattr(self.oww, "reset", None)
         if fn:
             try:
-                fn()
+                with self.oww_lock:
+                    fn()
             except Exception:
                 pass
 
@@ -266,8 +299,14 @@ class Ears:
         self.ep = vad.Endpointer()
 
     def _after(self, seconds):
-        """Open the one-turn window where the next reply needs no wake word. Only called after Jarvis asked a question. Playback and crowd mode keep it shut."""
+        """Open the one-turn window where the next reply needs no wake word. Only called after Jarvis asked a question. Playback and crowd mode keep it shut.
+        Runs on the command thread; the window itself is opened on the listening thread."""
         time.sleep(0.3)
+        self._post(self._open_window, seconds)
+
+    def _open_window(self, seconds):
+        if self.phase is not None:
+            return  # the user is already speaking again; do not eat their audio
         self._drain()
         self._reset_wake()
         if seconds <= 0 or listen.crowd():
@@ -276,14 +315,69 @@ class Ears:
             mpvctl.duck()
             self.awake_until = time.time() + seconds
         else:
-            self.awake_until = 0.0 if media_playing() else time.time() + seconds
+            self.awake_until = 0.0 if self._media_fresh(time.time()) else time.time() + seconds
+
+    # ---------- hand-off between the listening loop and the command thread ----------
+    def _post(self, fn, *args):
+        """Ask the listening loop to run fn between two audio blocks. The command thread never touches the loop's state itself."""
+        if self.sync or self.posted is None:
+            fn(*args)
+        else:
+            self.posted.append((fn, args))
+
+    def _apply_posted(self):
+        while self.posted:  # None or empty: nothing to do
+            fn, args = self.posted.popleft()
+            fn(*args)
+
+    def _open_wait(self, source="wake"):
+        self.via_wake = True
+        self._begin(time.time(), "wait", source=source)
+
+    def _submit(self, job):
+        """Run one recorded utterance off the listening thread, so the microphone keeps being read while Jarvis thinks and speaks. A spoken stop
+        word during the output runs at once on its own thread; everything else goes through one worker in order."""
+        if self.sync or self.jobs is None:
+            self._run_job(job)
+        elif job[2]:
+            threading.Thread(target=self._run_job, args=(job,), daemon=True).start()
+        else:
+            self.jobs.put(job)
+            if self.worker is None or not self.worker.is_alive():
+                self.worker = threading.Thread(target=self._work, daemon=True)
+                self.worker.start()
+
+    def _work(self):
+        while True:
+            try:
+                job = self.jobs.get(timeout=30)
+            except queue.Empty:
+                return
+            try:
+                self._run_job(job)
+            finally:
+                self.jobs.task_done()
+
+    def _run_job(self, job):
+        try:
+            self._handle(*job)
+        except Exception:
+            traceback.print_exc()
+            voice.say("Something broke on my side, but I am still here.")
+
+    def settle(self, timeout=5.0):
+        """Wait until every submitted utterance has been worked on; True if it did (used by the checks)."""
+        end = time.time() + timeout
+        while self.jobs.unfinished_tasks and time.time() < end:
+            time.sleep(0.01)
+        return not self.jobs.unfinished_tasks
 
     def run(self):
         stt.warm()
         stream = sd.InputStream(samplerate=SR, channels=1, dtype="int16",
                                 blocksize=BLOCK, callback=self._callback)
         stream.start()
-        where = "Groq" if stt.CLOUD else "this laptop"
+        where = "Groq" if stt.cloud() else "this laptop"
         print(f"  listening for {config.wake_label().title()} (threshold {self.wake_thr}); "
               f"speech is transcribed on {where}. Ctrl+C to stop.")
         print(f"  speech detector: {self.vad.backend}; mode: {listen.mode_label()}"
@@ -296,16 +390,32 @@ class Ears:
                 try:
                     block = self.q.get(timeout=0.5)
                 except queue.Empty:
+                    self._apply_posted()
                     continue
-                self._step(block)
+                self.listen_step(block)
         except KeyboardInterrupt:
             print("\n  bye")
         finally:
             stream.stop()
             stream.close()
 
+    def listen_step(self, block):
+        """One block through _step. An exception in it is logged by type and the loop starts that block's recording over; it never ends the listener."""
+        try:
+            self._step(block)
+        except Exception as e:
+            self.step_errors += 1
+            if time.time() - self.error_said > 10:
+                self.error_said = time.time()
+                print(f"  (listening step failed: {type(e).__name__}; still listening)")
+            try:
+                self._reset()
+            except Exception:
+                pass
+
     def _step(self, block):
         now = time.time()
+        self._apply_posted()
         st = state.read()
         if st["paused"] or st["dictating"]:
             self._drain()
@@ -316,6 +426,14 @@ class Ears:
             return
         if self.phase == "ptt":
             self._holding(block, now)
+            return
+        if st["talk_request"] > self.last_talk:
+            self.last_talk = st["talk_request"]
+            if voice.SPEAKING.is_set():
+                voice.stop()
+            self._drain()
+            self.via_wake = True
+            self._begin(now, "wait", source="ptt")
             return
         output = voice.SPEAKING.is_set() or (self.phase is None and self._media_now(now))
         if self.phase in ("wait", "record") and (voice.SPEAKING.is_set() or self._media_now(now)):
@@ -330,11 +448,6 @@ class Ears:
             return
         rms = block_rms(block)
         events.set_level(rms)
-        if st["talk_request"] > self.last_talk:
-            self.last_talk = st["talk_request"]
-            self.via_wake = True
-            self._begin(now, "wait", source="ptt")
-            return
         if self.phase is None:
             self._idle(block, rms, now)
         elif self.phase == "wait":
@@ -362,10 +475,29 @@ class Ears:
         self._finish()
 
     def _media_now(self, now):
-        """media_playing() runs a subprocess, so it is asked at most once a second."""
-        if now - self._media_at > 1.0:
-            self._media_at, self._media = now, media_playing()
+        """Whether media is audible, from a value a background thread refreshes every second: the status command is a subprocess and must not run on the
+        listening thread."""
+        if self._media_thread is None or not self._media_thread.is_alive():
+            if self.sync or self.jobs is None:
+                if now - self._media_at > 1.0:
+                    self._media_at, self._media = now, media_playing()
+            else:
+                self._media_thread = threading.Thread(target=self._poll_media, daemon=True)
+                self._media_thread.start()
         return self._media
+
+    def _media_fresh(self, now):
+        """The media status right now, for the one moment a sound in the follow-up window has to be judged (the checks and the older mode ask directly)."""
+        return media_playing() if (self.sync or self.jobs is None) else self._media_now(now)
+
+    def _poll_media(self):
+        while True:
+            try:
+                self._media = media_playing()
+            except Exception:
+                self._media = False
+            self._media_at = time.time()
+            time.sleep(1.0)
 
     def _barge(self, block, now):
         """The user is talking over Jarvis or the music. Record it, but only a stop word will be acted on (see _handle)."""
@@ -375,7 +507,7 @@ class Ears:
 
     def _interrupt(self, block, now):
         """While Jarvis talks only the wake word, at a higher threshold, can cut in ("Hey Jarvis, stop")."""
-        scores = self.oww.predict(block)
+        scores = self._predict(block)
         score = max(scores.values()) if scores else 0.0
         if score > self.barge_thr and now > self.cool_until:
             self.cool_until = now + 1.5
@@ -406,7 +538,7 @@ class Ears:
                           "lower the input volume in your sound settings")
         if mpvctl.ducked() and now >= self.awake_until:
             mpvctl.unduck()
-        scores = self.oww.predict(block)
+        scores = self._predict(block)
         score = max(scores.values()) if scores else 0.0
         if self.debug and score > 0.15 and now - self.debug_at > 0.4:
             self.debug_at = now
@@ -427,7 +559,7 @@ class Ears:
                 self.loud += 1
                 if self.loud >= 2:
                     self.loud = 0
-                    if media_playing():
+                    if self._media_fresh(now):
                         self.awake_until = 0.0
                     else:
                         self.via_wake = False
@@ -438,6 +570,9 @@ class Ears:
 
     def _waiting(self, block, rms, now):
         self.buf.append(block)
+        if now < self.chime_until:  # the chime's own sound is not counted, but the blocks stay in the buffer so a command that starts under it is kept
+            del self.buf[:-6]
+            return
         self.loud = self.loud + 1 if rms > self.thr else 0
         if self.loud >= 2:
             self.phase = "record"
@@ -447,10 +582,10 @@ class Ears:
         if len(self.buf) > 6:
             del self.buf[:-6]
         waited = now - self.t0
-        if waited > 1.2 and not self.chimed:
+        if waited > 1.2 and not self.chimed and self.loud == 0 and rms < self.thr * 0.6:
             self.chimed = True
             play_chime(self.chime)
-            self.deaf_until = now + 0.45
+            self.chime_until = now + 0.45
         elif waited > 7.0:
             print("  (no command heard)")
             self._reset()
@@ -469,11 +604,7 @@ class Ears:
         via, barge, source, output = self.via_wake, self.barge_rec, self.source, self.output_seen
         self._reset()
         if len(audio) >= int(0.5 * SR):
-            try:
-                self._handle(audio, via, barge, source, output)
-            except Exception:
-                traceback.print_exc()
-                voice.say("Something broke on my side, but I am still here.")
+            self._submit((audio, via, barge, source, output))
         self._drain()
         self._reset_wake()
 
@@ -508,8 +639,7 @@ class Ears:
                 self._hear(True, "wake word", raw)
                 voice.say(random.choice(["Yes?", "Go ahead."]))
                 voice.wait()
-                self._begin(time.time(), "wait", source="wake")
-                self.via_wake = True
+                self._post(self._open_wait)
             else:
                 self._hear(False, "nothing intelligible", raw)
             return
@@ -524,8 +654,7 @@ class Ears:
         self._hear(True, why, text)
         if re.fullmatch(OPENER, bare):
             print("  (waiting for the rest of the sentence)")
-            self._begin(time.time(), "wait", source="wake")
-            self.via_wake = True
+            self._post(self._open_wait)
             return
         if closing and reminders.active() is None:
             print("  (conversation closed)")

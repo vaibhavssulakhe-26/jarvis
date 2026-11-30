@@ -3,7 +3,7 @@ check that turns the jokes off. Saved in data/settings.json under "persona": {"h
 import re
 import time
 
-from . import config, jsonfile, profile
+from . import config, jsonfile, presets, profile
 
 LEVELS = {"normal": "Normal", "humorous": "Humorous", "sarcastic": "Sarcastic-friendly"}
 DEFAULT_LEVEL = "sarcastic"
@@ -33,6 +33,10 @@ SHORT = {
 }
 SHORT_TAIL = ("Short spoken sentences. No lists, emojis or markdown. If {pet} sounds stressed or sad, be kind, no jokes. "
               "Never joke about exams, family, health or money. Say when you don't know. Answer first, under three sentences.")
+# with a preset the preset describes the voice and these lines only set how much humour it may use
+HUMOUR_LINE = {"sarcastic": "A little dry wit is welcome: at most one light jab per reply, never mean, then the real answer.",
+               "humorous": "At most one light joke per reply, then the real answer.", "normal": "No jokes unless {pet} makes one first."}
+SHORT_HUMOUR = {"sarcastic": "At most one light jab, never mean.", "humorous": "At most one light joke.", "normal": "No jokes unless {pet} jokes first."}
 MOOD_LINES = {
     "kind": "{pet} sounds stressed or sad right now: be kind and direct this turn, with no jokes and no sarcasm.",
     "serious": "This topic is serious: no jokes and no sarcasm this turn.",
@@ -47,15 +51,20 @@ def load():
     data = jsonfile.read(_path(), {}, dict).get("persona")
     data = data if isinstance(data, dict) else {}
     level = data.get("humour")
-    return {"humour": level if level in LEVELS else DEFAULT_LEVEL, "cloud": bool(data.get("cloud", False))}
+    return {"humour": level if level in LEVELS else DEFAULT_LEVEL, "cloud": bool(data.get("cloud", False)), "preset": presets.valid(data.get("preset", "")),
+            "ack": bool(data.get("ack", False))}
 
 
-def save(humour=None, cloud=None):
+def save(humour=None, cloud=None, preset=None, ack=None):
     cur = load()
     if humour is not None:
         cur["humour"] = humour if humour in LEVELS else DEFAULT_LEVEL
     if cloud is not None:
         cur["cloud"] = bool(cloud)
+    if preset is not None:
+        cur["preset"] = presets.valid(preset)
+    if ack is not None:
+        cur["ack"] = bool(ack)
     data = jsonfile.read(_path(), {}, dict)
     data["persona"] = cur
     jsonfile.write(_path(), data)
@@ -101,10 +110,13 @@ def prompt(text="", tier="full"):
     name, who = config.ASSISTANT, pet()
     lvl = level(text)
     last.update(level=lvl, at=time.time())
+    preset = presets.get()
     if tier == "short":
-        body = f"You are {name}, {who}'s sidekick. " + SHORT[lvl] + " " + SHORT_TAIL
+        style = f"{preset['short']} {SHORT_HUMOUR[lvl]}" if preset["short"] else SHORT[lvl]
+        body = f"You are {name}, {who}'s sidekick. " + style + " " + SHORT_TAIL
     else:
-        body = f"You are {name}, {who}'s sidekick. " + FULL[lvl] + " " + TAIL
+        style = f"{preset['full']} {HUMOUR_LINE[lvl]}" if preset["full"] else FULL[lvl]
+        body = f"You are {name}, {who}'s sidekick. " + style + " " + TAIL
     kind = mood(text)
     if kind:
         body += " " + MOOD_LINES[kind]

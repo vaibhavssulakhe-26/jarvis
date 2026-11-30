@@ -6,7 +6,10 @@ import re
 from ..actions import events
 from . import speech, voice
 
-STRUCTURE = re.compile(r"```|^\s*(?:[-*#|]|\d+[.)])\s|\n")
+# code and table rows are never read aloud: they end the spoken part and stay on screen. A line break, a bullet or a heading marker is only formatting,
+# so it is dropped and the sentence is spoken.
+STRUCTURE = re.compile(r"```|^\s*\|", re.M)
+FORMATTING = re.compile(r"^\s*(?:[-*#>]+|\d+[.)])\s+|\*\*|__|`|\n+", re.M)
 MIN_CHARS = 12
 GIVE_UP = 240
 
@@ -38,7 +41,8 @@ class Streamer:
             if STRUCTURE.search(sentence):
                 self.close()
                 return
-            pending = (pending + " " + sentence).strip()
+            plain = FORMATTING.sub(" ", sentence).strip()
+            pending = (pending + " " + (plain or "")).strip()
             if len(pending) < MIN_CHARS:
                 continue
             if not self.speak(pending):
@@ -74,6 +78,7 @@ class Streamer:
         if not self.closed and not self.cut:
             tail = self.text[self.fed:].strip()
             if tail and not STRUCTURE.search(tail):
+                tail = FORMATTING.sub(" ", tail).strip()
                 sentences = speech.sentences(tail)
                 unit = " ".join(sentences[: max(0, self.limit - self.spoken)])
                 if unit and len(unit) >= MIN_CHARS or (unit and self.spoken):

@@ -84,7 +84,31 @@ check("a loose 'close firefox' is not taken for a yes", not closed)
 
 fresh()
 main.PENDING.update({"action": "close_app", "args": {}, "until": time.time() + 60})
-check("an unrelated sentence cancels the question", main.check_pending("what time is it") is False and not main.PENDING and not closed)
+check("an unrelated sentence neither confirms nor cancels the question", main.check_pending("what time is it") is False and bool(main.PENDING) and not closed)
+check("and a yes afterwards still works", main.check_pending("yes") is True and closed == [1] and not main.PENDING)
+
+# irreversible actions need the action named; every step is logged by tool name only
+logged = []
+real_log = main._log_confirm
+with mock.patch.object(main, "_log_confirm", lambda a, o: logged.append((a, o)) or real_log(a, o)):
+    fresh()
+    ran = []
+    with mock.patch.object(main, "do_tool", lambda a, args, spoken=None: ran.append((a, args))):
+        main.PENDING.update({"action": "shutdown", "args": {"secret": "x"}, "until": time.time() + 60})
+        check("a bare yes does not shut the laptop down", main.check_pending("yes") is True and not ran and bool(main.PENDING) and "cannot be undone" in said[-1], str(said))
+        check("the question stays open for the restated answer", main.check_pending("yes shut it down") is True and ran == [("shutdown", {"secret": "x"})] and not main.PENDING)
+        main.PENDING.update({"action": "shutdown", "args": {}, "until": time.time() + 60})
+        check("no still cancels it", main.check_pending("no") is True and len(ran) == 1 and not main.PENDING)
+        main.PENDING.update({"action": "delete_note", "args": {}, "until": time.time() + 60})
+        main.check_pending("sure")
+        main.check_pending("yes delete it")
+        check("a note delete needs the word delete", ran[-1][0] == "delete_note")
+        main.PENDING.update({"action": "close_app", "args": {}, "until": time.time() - 1})
+        main.check_pending("yes")
+check("every confirmation step is logged", ("shutdown", "needs the action named") in logged and ("shutdown", "given") in logged and ("shutdown", "refused") in logged
+      and ("close_app", "expired") in logged, str(logged))
+check("the log line carries the tool name and never the arguments", all("secret" not in str(x) for x in logged))
+fresh()
 
 fresh()
 main._handle("close the current window")

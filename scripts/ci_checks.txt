@@ -67,3 +67,6 @@ glass_check linux
 secrets_check
 hermes_check
 stream_check
+barge_check
+voice_timeout_check
+preset_check
