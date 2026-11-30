@@ -1,7 +1,6 @@
-"""Pieces the quick-bar, the edge pill and the glass window have in common: the status states, the Enter-to-send text box, the @ mode helpers
+"""Pieces the edge pill and the glass window have in common: the Enter-to-send text box, the @ mode helpers
 and the tracker that turns event-bus lines into one reply, its tier and an exact failure line."""
 import threading
-import time
 import traceback
 
 from PyQt6.QtCore import QObject, Qt, pyqtSignal
@@ -9,42 +8,8 @@ from PyQt6.QtWidgets import QLabel, QPlainTextEdit
 
 from .. import features
 from ..actions import events
-from ..core import state
-from . import status
 
 ERROR_WORDS = ("error", "stopped", "failed", "no answer", "could not")
-
-# state name -> (shape, label); the shape differs per state so colour is never the only cue
-STATES = {
-    "idle": ("○", "Idle, mic off"),
-    "waiting": ("◎", "Listening for wake word"),
-    "listening": ("◉", "Listening to you"),
-    "thinking": ("◐", "Thinking"),
-    "speaking": ("▶", "Speaking"),
-    "muted": ("⊘", "Muted"),
-}
-
-
-def resolve(snap):
-    """One key of STATES from a status.Snapshot: muted and a switched-off mic outrank what Jarvis is doing."""
-    if snap.paused:
-        return "idle"
-    if snap.muted:
-        return "muted"
-    if snap.speaking:
-        return "speaking"
-    if snap.thinking:
-        return "thinking"
-    return "listening" if snap.hearing else "waiting"
-
-
-def current():
-    """The live Snapshot, read from the state file, the voice and the ears (no provider calls)."""
-    from ..voice import voice
-    st = state.read()
-    return status.Snapshot(
-        paused=bool(st["paused"]), muted=bool(st["muted"]), speaking=voice.SPEAKING.is_set(), hearing=bool(getattr(events, "hearing", False)),
-        thinking=st["activity"] == "thinking" and time.time() - float(st["activity_at"]) < status.THINK_SECONDS)
 
 
 def split_stream(text):
@@ -57,6 +22,15 @@ def split_stream(text):
 class Bridge(QObject):
     event = pyqtSignal(str, str)
     notice = pyqtSignal(str)
+    changed = pyqtSignal()
+
+
+def announce(widget, text):
+    """Tell a screen reader about new text in a widget that is on screen: setting the accessible description makes Qt raise a description-changed
+    event for it (PyQt has no direct way to post other accessibility events). Nothing is sent for a hidden widget: it has no accessible interface
+    yet, and the bridge would complain about an invalid one."""
+    if widget.isVisible():
+        widget.setAccessibleDescription(str(text)[:300])
 
 
 class Entry(QPlainTextEdit):

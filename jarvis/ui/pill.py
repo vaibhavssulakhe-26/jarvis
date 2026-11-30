@@ -3,23 +3,19 @@ daily counters, and a gear that opens the glass window. It runs in the voice pro
 only when asked. Closing the pill quits Jarvis. No always-on-top and no window placement: on X11 the last position is restored, on Wayland the
 window system decides."""
 from PyQt6.QtCore import QRectF, Qt, QTimer
-from PyQt6.QtGui import QColor, QFont, QGuiApplication, QKeySequence, QPainter, QPen, QShortcut
-from PyQt6.QtWidgets import QFrame, QLabel, QMenu, QPushButton, QToolButton, QVBoxLayout, QWidget
+from PyQt6.QtGui import QAction, QColor, QFont, QGuiApplication, QIcon, QKeySequence, QPainter, QPen, QShortcut
+from PyQt6.QtWidgets import QFrame, QLabel, QMenu, QPushButton, QSystemTrayIcon, QToolButton, QVBoxLayout, QWidget
 
 from ..actions import events
-from ..core import state
+from ..core import config, state
 from ..voice import voices
-from . import design
-from .shared import STATES, Bridge, ReplyState, current, resolve
+from . import design, status
+from .shared import Bridge, ReplyState, announce
 
 POLL_MS, POLL_LOW_MS = 500, 1000
 RING_EVERY = 10
 POPOVER_MS = (4000, 9000)
 POPOVER_CHARS = 220
-
-# the short word under the status shape; the long wording lives in the tooltip
-LABELS = {"idle": "Idle", "waiting": "Wake word", "listening": "Listening", "thinking": "Thinking", "speaking": "Speaking", "muted": "Muted"}
-
 
 def ring_data():
     """The three usage rings from today's counters: [{key, caption, percent, text, tip, capped, colour}]. Counts only, never text."""
@@ -121,12 +117,13 @@ class Popover(QFrame):
         text = " ".join(str(text).split())
         if len(text) > POPOVER_CHARS:
             text = text[:POPOVER_CHARS].rsplit(" ", 1)[0] + "..."
-        self.label.setText(text)
         self.setFixedWidth(320)
-        self.adjustSize()
         if QGuiApplication.platformName() == "xcb" and beside is not None:
             self.move(beside.x() + beside.width() + 8, beside.y())
-        self.show()
+        self.show()  # the text is set once the window is on screen: a hidden widget has no accessible interface to update
+        self.label.setText(text)
+        self.adjustSize()
+        announce(self.label, text)
         lo, hi = POPOVER_MS
         self.timer.start(max(lo, min(hi, 2500 + 45 * len(text))))
 
@@ -160,16 +157,16 @@ class Pill(QWidget):
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.poll)
         self.timer.start(POLL_MS)
-        self.poll()
-        self.refresh_rings()
+        self.make_tray()
 
     def _build(self):
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(6, 8, 6, 8)
+        lay.setContentsMargins(2, 8, 2, 8)
         lay.setSpacing(4)
         self.status = QPushButton()
         self.status.setFlat(True)
         self.status.setFixedHeight(46)
+        self.status.setMinimumWidth(self.WIDTH - 4)
         self.status.setCursor(Qt.CursorShape.PointingHandCursor)
         self.status.clicked.connect(self.toggle_mic)
         self.status.setStyleSheet(status_qss(design.DIM))
@@ -199,17 +196,22 @@ class Pill(QWidget):
 
     # ---------- status ----------
     def poll(self, snap=None):
-        self.set_state(resolve(snap or current()))
+        """The status shape and the rings. A hidden pill (the main window is open) is left alone: updating a hidden widget makes the accessibility
+        bridge complain about an invalid interface."""
+        if not self.isVisible():
+            return
+        self.set_state(status.resolve(snap or status.current()))
         self.ticks += 1
         if self.ticks % RING_EVERY == 0:
             self.refresh_rings()
         self.timer.setInterval(POLL_LOW_MS if design.low_power() or design.reduced_motion() else POLL_MS)
 
     def set_state(self, key):
-        shape, long = STATES[key]
-        colour = {"idle": design.DIM, "waiting": design.OK, "listening": design.ACCENT, "thinking": design.WARN, "speaking": design.ACCENT, "muted": design.DIM}[key]
+        shape, short, long = status.STATES[key]
+        colour = {"idle": design.DIM, "waiting": design.OK, "listening": design.ACCENT, "thinking": design.WARN, "speaking": design.ACCENT, "muted": design.DIM,
+                  "error": design.ERROR, "offline": design.WARN}[key]
         self.state_key = key
-        self.status.setText(f"{shape}\n{LABELS[key]}")
+        self.status.setText(f"{shape}\n{short}")
         self.status.setToolTip(f"{long}. Click to turn the microphone {'on' if key == 'idle' else 'off'}.")
         self.status.setAccessibleName(f"{long}. Click to turn the microphone {'on' if key == 'idle' else 'off'}.")
         self.status.setStyleSheet(status_qss(colour))
@@ -293,10 +295,33 @@ class Pill(QWidget):
         self.restore_position()
         self.show()
 
+    def showEvent(self, ev):
+        super().showEvent(ev)
+        self.poll()
+        self.refresh_rings()
+
     def bring_up(self):
         self.showNormal() if self.isMinimized() else self.show()
         self.raise_()
         self.activateWindow()
+
+    # ---------- the tray icon: open and quit without the pill ----------
+    def make_tray(self):
+        if not QSystemTrayIcon.isSystemTrayAvailable():
+            self.tray = None
+            return
+        icon_file = config.ROOT / "assets" / "jarvis.png"
+        icon = QIcon(str(icon_file)) if icon_file.exists() else self.style().standardIcon(self.style().StandardPixmap.SP_ComputerIcon)
+        self.setWindowIcon(icon)
+        self.tray = QSystemTrayIcon(icon, self)
+        menu = QMenu()
+        for text, fn in (("Show the pill", self.return_here), ("Open the main window", self.open_glass), ("Quit Jarvis", self.quit_all)):
+            act = QAction(text, menu)
+            act.triggered.connect(lambda _=False, f=fn: f())
+            menu.addAction(act)
+        self.tray_menu = menu
+        self.tray.setContextMenu(menu)
+        self.tray.show()
 
     def closeEvent(self, ev):
         if self.quitting:
@@ -306,28 +331,28 @@ class Pill(QWidget):
             self.quit_all()
 
     def quit_all(self, exit_process=True):
+        """Quit Jarvis: stop the player, the browser and every child process, then leave."""
+        import os
+        from . import ui
         self.quitting = True
         if self.listener in events.listeners:
             events.listeners.remove(self.listener)
         self.popover.hide()
-        shell = getattr(self.glass, "shell", None) if self.glass is not None else None
-        if shell is not None:
-            shell.quit_all(exit_process=exit_process)
-        else:
-            import os
-            from . import ui
-            state.update(activity="idle")
-            ui.shutdown_all()
-            if exit_process:
-                os._exit(0)
+        if self.tray is not None:
+            self.tray.hide()
+        state.update(activity="idle")
+        ui.shutdown_all()
         if self.glass is not None:
-            if self.glass.listener in events.listeners:
-                events.listeners.remove(self.glass.listener)
+            for hooks, fn in ((events.listeners, self.glass.listener),):
+                if fn in hooks:
+                    hooks.remove(fn)
             self.glass.quitting = True
             self.glass.close()
+        if exit_process:
+            os._exit(0)
         self.close()
 
 
 def run(with_core=True):
-    from .dashboard import window
-    window.run(with_core=with_core, make=Pill)
+    from . import app
+    app.run(Pill, with_core=with_core)

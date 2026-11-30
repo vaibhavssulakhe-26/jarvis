@@ -230,32 +230,34 @@ except Exception as e:
 from PyQt6.QtWidgets import QApplication  # noqa: E402
 
 app = QApplication.instance() or QApplication([])
-from jarvis.ui.dashboard import pages, themes  # noqa: E402
-from jarvis.ui.dashboard.chat import ChatView  # noqa: E402
-from jarvis.ui.dashboard.theme import Theme  # noqa: E402
-from jarvis.ui.dashboard.widgets import Clock  # noqa: E402
+from jarvis.ui import glass  # noqa: E402
 
-theme = Theme()
-ctxp = pages.Context(theme, Clock(), lambda text: events.emit("you", text))
-view = ChatView(ctxp)
-dock = ChatView(ctxp, compact=True)
-check("the page shows the saved thread", len(view.bubbles) > 10 and view.bubbles[-1].raw)
-check("the dock hides the conversation list", dock.side.isHidden() and not view.side.isHidden())
-view.on_delta("Hello ")
-view.on_delta("**world**")
-view.render_live()
-check("streamed text builds one live bubble", view.live is not None and view.live.raw == "Hello **world**" and "world" in view.live.body.toPlainText())
-check("markdown is rendered", "**" not in view.live.body.toPlainText())
-view.on_thread("message", {"id": "x", "message": {"role": "assistant", "text": "Hello **world**", "tier": "strong", "at": "", "via": "spoken"}})
-check("the final reply replaces the live bubble", view.live is None and "STRONG" in view.bubbles[-1].meta.text())
-before = len(view.bubbles)
-view.bubbles[-1].copy.click()
-check("copy puts the raw text on the clipboard", QApplication.clipboard().text() == "Hello **world**")
-check("the bubble count does not grow without bound", before <= 80)
-view.pending_file = None
-view.entry.setText("typed question")
-view.send()
-check("typing sends through the shared command path", events.via[0] in ("typed", "spoken"))
+sent = []
+g = glass.Glass(None, listen=False)
+g.sender = sent.append
+g.show()
+app.processEvents()
+check("the window shows the saved thread", len(g.log) > 10 and g.log[-1][1] and len(g.labels) == len(g.log))
+g.select("Home")
+check("Home keeps the conversation list out of the way", g.convs_box.isHidden())
+g.select("Chat")
+check("Chat shows the conversation list", not g.convs_box.isHidden())
+g.on_event("you", "tell me something")
+g.on_event("stream", "Hello world. And a second ")
+app.processEvents()
+check("streamed text builds one live message of finished sentences", g.log[-1] == ["jarvis", "Hello world."] and g.current == len(g.log) - 1, str(g.log[-1]))
+g.on_event("stream", " sentence.")
+g.on_event("stream_end", "")
+check("the end of the stream completes it", g.log[-1][1] == "Hello world. And a second sentence.")
+before = len(g.log)
+for i in range(120):
+    g.on_event("you", f"question {i}")
+check("the log does not grow without bound", len(g.log) <= glass.LOG_LIMIT and before <= glass.LOG_LIMIT)
+app.processEvents()
+check("the widgets follow the log", len(g.labels) == len(g.log) and g.labels[-1].text() == "question 119")
+g.entry.setPlainText("typed question")
+g.send()
+check("typing sends through the shared command path", sent == ["typed question"] and events.via[0] in ("typed", "spoken"))
 
 print("\n%d failed" % len(bad) if bad else "\nall passed")
 sys.exit(1 if bad else 0)

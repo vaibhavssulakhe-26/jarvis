@@ -29,7 +29,7 @@ from PyQt6.QtCore import QCoreApplication  # noqa: E402
 from PyQt6.QtWidgets import QApplication  # noqa: E402
 
 from jarvis import features  # noqa: E402
-from jarvis.actions import events, tools  # noqa: E402
+from jarvis.actions import tools  # noqa: E402
 from jarvis.brain import agent, brain, local  # noqa: E402
 from jarvis.core import config, lang, main  # noqa: E402
 from jarvis.memory import threads  # noqa: E402
@@ -203,27 +203,24 @@ lang.set_reply("auto")
 srv.stop()
 
 # ---- the status pill and Settings ----
-from jarvis.ui import shell  # noqa: E402
-sh = shell.Shell()
+from jarvis.ui import glass  # noqa: E402
+sh = glass.Glass(None, listen=False)
 sh.resize(1280, 800)
 sh.show()
 pump(0.4)
 lang.set_reply("auto")
-sh.dash.update_pill()
-check("the classic pill shows the reply language", "REPLY ENGLISH (AUTO)" in sh.dash.pill.text(), sh.dash.pill.text())
-sh.poll()
-check("the bottom panel shows it", sh.bottom.reply.text() == "reply: English (auto)", sh.bottom.reply.text())
-sh.open_page("Settings")
+sh.update_strip()
+check("the status strip shows the reply language", "reply English (auto)" in sh.strip.text(), sh.strip.text())
+sh.select("Settings", "customize")
 pump(0.3)
-sh.hub.show_section("customize")
 cp = sh.hub.customize
 check("Settings shows the current reply language", cp.reply_now.text() == "Replies now: English (auto)" and cp.reply.currentData() == "", cp.reply_now.text())
 cp.reply.setCurrentIndex(cp.reply.findData("hindi"))
 check("picking Hindi in Settings sets and saves it", lang.reply_setting() == "hi" and json.loads(settings.read_text())["language"]["reply"] == "hi")
-sh.dash.update_pill()
-sh.poll()
-check("the pill and the panel follow at once", "REPLY HINDI" in sh.dash.pill.text() and sh.bottom.reply.text() == "reply: Hindi")
-sh.hub.show_section("general")
+sh.select("Home")
+sh.update_strip()
+check("the strip follows at once", "reply Hindi" in sh.strip.text(), sh.strip.text())
+sh.select("Settings", "general")
 sh.hub.show_section("customize")
 check("and Settings shows it again when reopened", cp.reply.currentData() == "hindi" and "Hindi" in cp.reply_now.text())
 cp.reply.setCurrentIndex(cp.reply.findData("english"))
@@ -236,7 +233,8 @@ check("Reply language is in the palette", features.search("reply language")[0].a
 turns = local._turns_path()
 if turns.exists():
     turns.unlink()
-stats_page = sh.dash.pages["Stats"]
+sh.select("Stats")
+stats_page = sh.pages["Stats"]
 stats_page.refresh()
 check("Stats says so before any local turn", "No local turns yet" in stats_page.local.text(), stats_page.local.text())
 for first in (9.0, 9.0, 9.0) + (1.0,) * 10:
@@ -266,7 +264,6 @@ rows = local.recent_turns()
 check("a failed turn is recorded with no first word", len(rows) == 2 and rows[1]["first"] is None)
 srv.stop()
 
-sh.tray = None
-with mock.patch("jarvis.ui.ui.mpvctl.stop", lambda: None), mock.patch("jarvis.ui.ui.browser.shutdown", lambda: None), mock.patch("jarvis.ui.ui.brain.finish", lambda: None):
-    sh.quit_all(exit_process=False)
+sh.quitting = True
+sh.close()
 sys.exit(1 if bad else 0)

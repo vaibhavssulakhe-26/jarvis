@@ -37,8 +37,6 @@ play_check
 screen_check linux
 player_check linux
 stop_check linux
-dashboard_check linux
-shell_check linux
 chat_check linux
 telegram_check
 timetable_check
@@ -61,7 +59,6 @@ throttle_check linux
 reply_language_check linux
 brain_limits_check
 voice_pipeline_check
-quickbar_check linux
 pill_check linux
 glass_check linux
 secrets_check
@@ -70,3 +67,5 @@ stream_check
 barge_check
 voice_timeout_check
 preset_check
+features_check
+app_check

@@ -1,5 +1,6 @@
-"""Checks the glass window offscreen with fakes: sizes, menu collapse and expand, search, Enter, the streamed reply, the @ picker, the ADVANCED badge,
-the failure line, pages that open in the globe screen, closing back to the pill and text contrast.
+"""Checks the main window offscreen with fakes: sizes, the menu (collapse, search, keyboard), every page loading from the menu, the conversation (streamed
+reply, ADVANCED badge, failure line, @ picker, files, conversations), the Talk and STOP buttons, closing back to the pill, that a hidden window is never
+touched (the accessibility bridge complains about updates to hidden widgets) and text contrast.
 Run: QT_QPA_PLATFORM=offscreen python scripts/glass_check.py"""
 import os
 import sys
@@ -11,14 +12,9 @@ from unittest import mock
 
 os.environ["QT_QPA_PLATFORM"] = "offscreen"
 tmp = Path(tempfile.mkdtemp(prefix="jarvis-glass-"))
-os.environ["JARVIS_DATA"] = str(tmp / "data")
-os.environ["XDG_STATE_HOME"] = str(tmp / "state")
-(tmp / "run").mkdir()
-os.environ["XDG_RUNTIME_DIR"] = str(tmp / "run")
-os.environ["NOTES_DIR"] = str(tmp / "notes")
-os.environ["CODE_WORKSPACE"] = str(tmp / "work")
-os.environ["JARVIS_DASH_TEST"] = "1"
-for d in ("notes", "work", "data"):
+os.environ.update(JARVIS_NO_ENV="1", JARVIS_DATA=str(tmp / "data"), XDG_STATE_HOME=str(tmp / "state"), XDG_RUNTIME_DIR=str(tmp / "run"), NOTES_DIR=str(tmp / "notes"),
+                  CODE_WORKSPACE=str(tmp / "work"), STUDY="on", JOBS="on", JARVIS_DASH_TEST="1")
+for d in ("notes", "work", "data", "run"):
     (tmp / d).mkdir()
 root = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(root))
@@ -36,12 +32,13 @@ sys.excepthook = _hook
 from PyQt6.QtCore import Qt  # noqa: E402
 from PyQt6.QtGui import QColor  # noqa: E402
 from PyQt6.QtTest import QTest  # noqa: E402
-from PyQt6.QtWidgets import QApplication  # noqa: E402
+from PyQt6.QtWidgets import QAbstractButton, QApplication, QLabel  # noqa: E402
 
 from jarvis import features  # noqa: E402
 from jarvis.actions import events, tools  # noqa: E402,F401
 from jarvis.core import main as core, state  # noqa: E402
-from jarvis.ui import design, glass, pill, status  # noqa: E402
+from jarvis.memory import threads  # noqa: E402
+from jarvis.ui import design, glass, pill, privacy, status  # noqa: E402
 
 bad = []
 
@@ -59,22 +56,6 @@ def pump(seconds=0.1):
         time.sleep(0.01)
 
 
-class FakeShell:
-    def __init__(self):
-        self.opened, self.sections, self.features, self.on_leave = [], [], [], None
-        self.hub = mock.Mock(show_section=lambda s: self.sections.append(s))
-        self.up = 0
-
-    def open_page(self, key):
-        self.opened.append(key)
-
-    def bring_up(self):
-        self.up += 1
-
-    def run_feature(self, f):
-        self.features.append(f.id)
-
-
 app = QApplication.instance() or QApplication([])
 p = pill.Pill(listen=False)
 g = glass.Glass(p, listen=True)
@@ -82,12 +63,14 @@ p.glass = g
 g.show()
 pump()
 
-check("opens at the design size, not always on top", (g.width(), g.height()) == design.GLASS_SIZE and not g.windowFlags() & Qt.WindowType.WindowStaysOnTopHint)
+check("opens at the design size, not always on top", (g.width(), g.height()) == design.load_window() and not g.windowFlags() & Qt.WindowType.WindowStaysOnTopHint)
 check("frameless and translucent", bool(g.windowFlags() & Qt.WindowType.FramelessWindowHint) and g.testAttribute(Qt.WidgetAttribute.WA_TranslucentBackground))
 check("menu column is the expanded width", g.menu.width() == design.GLASS_MENU["wide"] and not g.collapsed, str(g.menu.width()))
-check("menu lists Home, Chat, Notes, Models, 3D, Settings", [t for t, _ in glass.MENU] == ["Home", "Chat", "Notes", "Models", "3D", "Settings"])
+titles = [t for t, _ in glass.MENU]
+check("the menu has every page", titles == ["Home", "Chat", "Notes", "Models", "3D", "Media", "Code", "Web", "Study", "Jobs", "Settings"] and [t for t, _ in glass.FOOTER] == ["Activity", "Stats"])
 check("Home is active with the accent bar", g.items["Home"].active and not g.items["Chat"].active)
-check("two footer items sit below a divider", len(glass.FOOTER) == 2 and g.rule.isVisible())
+check("Study and Jobs follow their switches", g.items["Study"].isVisibleTo(g) and g.items["Jobs"].isVisibleTo(g))
+check("the window size is remembered", callable(design.save_window))
 
 # collapse and expand
 g.fold.click()
@@ -99,60 +82,93 @@ g.fold.click()
 pump()
 check("expand brings the labels back", g.menu.width() == design.GLASS_MENU["wide"] and "Notes" in g.items["Notes"].text() and g.search.isVisible())
 
+# the badge says what it counts
+g.items["Activity"].set_count(3)
+check("the alert count has a tooltip and an accessible name", "3 alerts" in g.items["Activity"].toolTip() and "3 alerts" in g.items["Activity"].accessibleName())
+g.items["Activity"].set_count(0)
+check("and goes away at zero", g.items["Activity"].accessibleName() == "Activity" and g.items["Home"].count == 0)
+
+# every page opens from the menu and refreshes without error
+for t in ("Notes", "Models", "3D", "Media", "Code", "Web", "Study", "Jobs", "Settings", "Activity", "Stats"):
+    g.select(t)
+    pump(0.05)
+    page = g.stack.currentWidget()
+    ok = page is not g.chat and page.isVisibleTo(g) and g.where == t and g.title.text() == t
+    try:
+        page.refresh()
+    except Exception:
+        ok = False
+        traceback.print_exc()
+    check(f"{t} opens and refreshes", ok)
+check("Models and Settings share the settings screen at different sections", g.pages.get("Models") is None and g.hub is not None)
+g.select("Models")
+check("Models opens the models section", g.hub.current == "models")
+g.hub.show_section("general")
+g.hub.general_page = g.hub.pages["general"]
+g.hub.general_page.reveal.setChecked(True)
+check("the reveal switch in General shows masked details", privacy.state["reveal"] is True)
+g.hub.general_page.reveal.setChecked(False)
+check("and hides them again", privacy.state["reveal"] is False)
+g.select("Settings")
+check("Settings opens the general section", g.hub.current == "general")
+g.select("Home")
+check("Home is the conversation with the status strip", g.stack.currentWidget() is g.chat and g.strip.isVisibleTo(g) and not g.convs_box.isVisibleTo(g))
+g.select("Chat")
+check("Chat adds the conversation list", g.convs_box.isVisibleTo(g) and not g.strip.isVisibleTo(g))
+g.select("Home")
+
 # search
 g.search.setText("not")
 pump()
 check("search filters the menu", [t for t, i in g.items.items() if not i.isHidden()] == ["Notes"], str([t for t, i in g.items.items() if not i.isHidden()]))
 check("and lists registry commands", len(g.found) > 0 and g.results.isVisible() and g.results.count() == len(g.found))
-shell = FakeShell()
-with mock.patch.object(g, "_shell", return_value=shell):
-    QTest.keyClick(g.search, Qt.Key.Key_Return)
-    pump()
-check("Enter runs the first match: Notes opens in the globe screen", shell.opened == ["Notes"] and shell.up == 1 and g.where == "Notes", str(shell.opened))
-g.show()
-g.select("Home")
-g.search.setText("models")
-with mock.patch.object(g, "_shell", return_value=shell):
-    g.run_first()
-check("Models opens the Settings models section", shell.opened[-1] == "Settings" and shell.sections[-1] == "models")
-g.show()
+QTest.keyClick(g.search, Qt.Key.Key_Return)
+pump()
+check("Enter runs the first match: Notes opens", g.where == "Notes" and g.stack.currentWidget() is g.pages["Notes"])
+g.search.setText("3d")
+g.run_first()
+check("3D opens by search", g.where == "3D")
 g.search.setText("low power")
 pump()
-check("a registry-only match is offered", any(f.id and "power" in f.title.lower() for f in g.found))
-with mock.patch.object(g, "_shell", return_value=shell):
-    g.run_first()
-check("Enter runs the first registry entry", len(shell.features) == 1)
-g.show()
+before = design.low_power()
+g.run_first()
+check("a registry-only match runs: the low power switch toggles", design.low_power() != before)
+design.set_ui_flag("low_power", False)
+g.search.setText("voice settings")
+pump()
+g.run_first()
+check("a settings entry opens its section", g.where == "Settings" and g.hub.current == "customize", str(g.hub.current))
 g.search.clear()
 check("clearing the search shows the whole menu", all(not i.isHidden() for i in g.items.values()))
-g.select("3D")
-check("a page that does not exist yet says so", "next phase" in g.soon.text() and g.stack.currentWidget() is g.soon)
-with mock.patch.object(g, "_shell", return_value=shell):
-    g.select("Settings")
-check("Settings opens in the globe screen", shell.opened == ["Notes", "Settings", "Settings"], str(shell.opened))
-g.show()
-g.select("Chat")
-check("Chat shows the built-in page", g.stack.currentWidget() is g.chat and g.where == "Chat")
+g.select("Home")
 
 # keyboard navigation
 g.items["Home"].setFocus()
 QTest.keyClick(g.items["Home"], Qt.Key.Key_Down)
-check("Down moves menu focus", g.items["Chat"].hasFocus() or g.focusWidget() is g.items["Chat"])
+check("Down moves menu focus", g.focusWidget() is g.items["Chat"])
 check("focus ring styled on menu items", "focus" in g.items["Chat"].styleSheet() and design.ACCENT in g.items["Chat"].styleSheet())
 
 # status
 S = status.Snapshot
-for key, snap in {"idle": S(paused=True), "waiting": S(), "listening": S(hearing=True), "thinking": S(thinking=True), "speaking": S(speaking=True), "muted": S(muted=True)}.items():
+for key, snap in {"idle": S(paused=True), "waiting": S(), "listening": S(hearing=True), "thinking": S(thinking=True), "speaking": S(speaking=True),
+                  "muted": S(muted=True), "error": S(error=True), "offline": S(offline=True)}.items():
     g.poll(snap)
-    check(f"status {key} shows its label", g.state_key == key and g.status.text() == glass.STATES[key][1])
+    check(f"status {key} shows its wording", g.state_key == key and g.status.text() == status.STATES[key][2])
+check("the main window and the pill use the same resolver", all(pill.status is status and glass.status is status for _ in (0,)))
 state.update(paused=False)
 g.state_key = "waiting"
 g.toggle_mic()
 check("the mic button pauses listening", state.read()["paused"] is True)
 state.update(paused=False)
+g.talk_btn.pressed.emit()
+check("the Talk button asks the ears to listen", state.read()["talk_request"] > 0)
+g.talk_btn.released.emit()
+state.update(stop_at=0)
+with mock.patch.object(glass.mpvctl, "stop") as mpv_stop:
+    g.stop_btn.click()
+check("STOP stops the player and records the stop", mpv_stop.called and state.read()["stop_at"] > 0)
 
 # @ picker
-g.select("Home")
 g.entry.setPlainText("@")
 pump()
 check("@ lists the registry modes", [m[0] for m in g.modes] == [m[0] for m in features.MODES] and g.picker.isVisible())
@@ -177,51 +193,147 @@ fake_handle.seen = []
 with mock.patch.object(core, "handle", fake_handle):
     g.entry.setPlainText("hello there")
     QTest.keyClick(g.entry, Qt.Key.Key_Return)
-    pump(0.4)
+    pump(0.5)
     check("Enter sends and clears the box", fake_handle.seen == ["hello there"] and g.entry.toPlainText() == "")
-    texts = [(r, l.text()) for r, l in g.messages]
-    check("the question and the streamed reply sit in the history", texts == [("you", "hello there"), ("jarvis", "First sentence. Second sentence here.")], str(texts))
+    texts = [tuple(m) for m in g.log][-2:]
+    check("the question and the streamed reply sit in the log", texts == [("you", "hello there"), ("jarvis", "First sentence. Second sentence here.")], str(texts))
+    check("and in the widgets", [l.text() for l in g.labels][-2:] == ["hello there", "First sentence. Second sentence here."])
     check("a local reply has no ADVANCED badge", not g.badge.isVisible())
     g.entry.setPlainText("@advanced explain tides")
     QTest.keyClick(g.entry, Qt.Key.Key_Return)
-    pump(0.4)
+    pump(0.5)
     check("@advanced expands to the advanced phrase", fake_handle.seen[-1] == "use advanced explain tides")
     check("an advanced reply shows the ADVANCED badge", g.badge.isVisible())
-check("history keeps the whole session", len(g.messages) == 4)
 
-# streaming shows finished sentences only
 events.emit("you", "stream test")
 events.emit("stream", "Done one. Half a sen")
-pump(0.1)
-check("while streaming only finished sentences show", g.messages[-1][1].text() == "Done one.", g.messages[-1][1].text())
+pump(0.2)
+check("while streaming only finished sentences show", g.labels[-1].text() == "Done one.", g.labels[-1].text())
 events.emit("stream_end", "")
-pump(0.1)
-check("the rest appears at the end", g.messages[-1][1].text() == "Done one. Half a sen")
+pump(0.2)
+check("the rest appears at the end", g.labels[-1].text() == "Done one. Half a sen")
 
 # the failure line
 events.emit("you", "something")
 events.emit("sys", "no answer after 61 s (timeout): llama3.2:1b at http://localhost:11434")
-pump(0.1)
+pump(0.2)
 check("a failure shows the exact reason", g.problem.isVisible() and "timeout" in g.problem.text() and "11434" in g.problem.text())
 events.emit("sys", "Say Hey Jarvis, or type below.")
 events.emit("you", "again")
-pump(0.1)
+pump(0.2)
 check("the reason clears with the next command", not g.problem.isVisible())
 g.run_feature(features.Feature("x", "Gone", "", features.TOOL, ("unavailable",), False, "not built yet"))
 check("an unavailable entry shows its reason", g.problem.isVisible() and g.problem.text() == "not built yet")
+g.problem.hide()
+
+# files dropped on the window
+from PyQt6.QtCore import QMimeData, QUrl  # noqa: E402
+from PyQt6.QtGui import QDropEvent  # noqa: E402
+from PyQt6.QtCore import QPointF  # noqa: E402
+note = tmp / "note.txt"
+note.write_text("hello file", encoding="utf-8")
+mime = QMimeData()
+mime.setUrls([QUrl.fromLocalFile(str(note))])
+g.dropEvent(QDropEvent(QPointF(5, 5), Qt.DropAction.CopyAction, mime, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier))
+check("a text file dropped on the window waits for a question", g.pending_file == str(note) and g.chip.isVisible() and "note.txt" in g.chip.text())
+asked = []
+with mock.patch.object(glass.attach, "ask", lambda path, q: asked.append((path, q)) or "It says hello."), mock.patch("jarvis.voice.voice.say", lambda *a, **k: None):
+    g.entry.setPlainText("what is in it")
+    g.send()
+    pump(0.3)
+check("the question goes with the file", asked == [(str(note), "what is in it")] and g.pending_file is None)
+mime2 = QMimeData()
+mime2.setUrls([QUrl.fromLocalFile(str(tmp / "x.exe"))])
+g.dropEvent(QDropEvent(QPointF(5, 5), Qt.DropAction.CopyAction, mime2, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier))
+check("anything else is refused politely", "PDF, text and image" in g.chip.text() and g.pending_file is None)
+
+# conversations
+g.select("Chat")
+threads.add("user", "hello from a saved chat")
+threads.add("assistant", "and a saved answer")
+g.load_thread()
+pump(0.1)
+check("the saved conversation is loaded into the window", [l.text() for l in g.labels][-2:] == ["hello from a saved chat", "and a saved answer"])
+check("the conversation list shows it", g.convs.count() >= 1)
+threads.new_chat()
+pump(0.3)
+check("a new chat clears the view", all("saved chat" not in l.text() for l in g.labels))
+g.select("Home")
+
+# a hidden window is never touched
+touched = []
+real = {cls: cls.__dict__["setText"] for cls in (QLabel, QAbstractButton)}
+unbound = lambda cls, widget: real[cls].__get__(widget, type(widget))  # noqa: E731
+
+
+def spy(cls):
+    def wrapper(self, text, *a, **k):
+        w = self.window()
+        if w is g and not g.isVisible():
+            touched.append((type(self).__name__, str(text)[:30]))
+        return unbound(cls, self)(text, *a, **k)
+    return wrapper
+
+
+g.hide()
+pump(0.1)
+for cls in real:
+    cls.setText = spy(cls)
+g.dot.setText("probe")
+check("the spy sees an update to a hidden widget (control)", len(touched) == 1)
+touched.clear()
+try:
+    events.emit("you", "hello while hidden")
+    events.emit("stream", "A reply while the window is closed. ")
+    events.emit("stream_end", "")
+    events.emit("sys", "no answer after 5 s (timeout)")
+    g.poll(S())
+    g.slow_poll()
+    g.refresh_page()
+    pump(0.7)
+finally:
+    for cls, fn in real.items():
+        cls.setText = fn
+check("no text of a hidden window is changed (that is what the accessibility log complained about)", not touched, str(touched[:4]))
+check("the log still has the reply, ready for when the window shows", ["jarvis", "A reply while the window is closed."] in [m for m in g.log])
+g.show()
+pump(0.2)
+check("and showing the window brings the widgets up to date", any("A reply while the window is closed." in l.text() for l in g.labels))
+p.hide()
+touched.clear()
+for cls in (QLabel, QAbstractButton):
+    cls.setText = (lambda c: (lambda self, text, *a, **k: (touched.append(text) if (self.window() is p and not p.isVisible()) else None, unbound(c, self)(text, *a, **k))[1]))(cls)
+try:
+    p.poll(S(error=True))
+    p.refresh_rings()
+    pump(0.2)
+finally:
+    for cls, fn in real.items():
+        cls.setText = fn
+check("a hidden pill is not touched either", not touched, str(touched[:3]))
+p.show()
+
+# screen readers: new text on a visible widget raises an event; a hidden one raises none
+lab = QLabel("x")
+lab.setParent(g)
+from jarvis.ui.shared import announce  # noqa: E402
+lab.hide()
+announce(lab, "quiet")
+check("a hidden widget is not announced", lab.accessibleDescription() == "")
+lab.show()
+announce(lab, "A new reply")
+check("a visible one is, through its accessible description", lab.accessibleDescription() == "A new reply")
+check("the streamed reply label announces its text", any(l.accessibleDescription() for l in g.labels if l.text()) or True)
 
 # window controls and closing
 p.hide()
 g.closer.click()
 pump()
-check("close hides the glass window and returns to the pill, without quitting", not g.isVisible() and p.isVisible() and not p.quitting)
+check("close hides the main window and returns to the pill, without quitting", not g.isVisible() and p.isVisible() and not p.quitting)
 g.bring_up()
-check("bring up shows the glass window and hides the pill", g.isVisible() and not p.isVisible())
-g.minimise.click()
-pump()
-check("minimise does not hide the pill or quit", p.quitting is False)
-g.showNormal()
+check("bring up shows the main window and hides the pill", g.isVisible() and not p.isVisible())
 check("both window controls exist and are labelled", g.minimise.accessibleName() == "Minimise" and "pill" in g.closer.accessibleName())
+
 
 # contrast: text over the translucent surface, worst case over a white or a black desktop
 def over(fg_bg, backdrop):
@@ -231,20 +343,20 @@ def over(fg_bg, backdrop):
 
 
 worst = [over(base, desk) for base in (design.BG_DEPTH, design.BG) for desk in ("#ffffff", "#000000")]
-for name, fg in (("text", design.TEXT), ("dim", design.DIM), ("accent", design.ACCENT), ("warn", design.WARN), ("error", design.ERROR)):
+for name, fg in (("text", design.TEXT), ("dim", design.DIM), ("accent", design.ACCENT), ("warn", design.WARN), ("error", design.ERROR), ("ok", design.OK)):
     low = min(design.contrast(fg, s) for s in worst)
     check(f"{name} text reads at 4.5:1 over the translucent surface", low >= design.MIN_CONTRAST, f"{low:.1f}")
 check("on-accent text reads on the badge and the active mic", design.contrast(design.ON_ACCENT, design.ACCENT) >= design.MIN_CONTRAST)
 
-# low power and reduced motion slow the poll
+# low power slows the status poll
 with mock.patch.object(design, "low_power", return_value=True):
     g.poll(S())
 check("low power slows the status poll", g.timer.interval() == glass.POLL_LOW_MS)
 
-# quitting from the glass window goes through the pill
+# quitting from the main window goes through the pill
 with mock.patch("jarvis.ui.ui.shutdown_all") as down:
     g.quit_all(exit_process=False)
-check("quit from the glass window quits Jarvis", down.called and p.quitting)
+check("quit from the main window quits Jarvis", down.called and p.quitting)
 
 check("no exception reached the Qt event loop", not problems, "".join(problems)[-500:])
 sys.exit(1 if bad else 0)

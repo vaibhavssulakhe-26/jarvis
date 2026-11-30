@@ -7,7 +7,17 @@ from ..actions import events
 from ..brain import local
 from ..core import config, state
 
-STATES = ("idle", "listening", "thinking", "speaking", "error", "offline")
+# key -> (shape, short label, long wording). The shape differs per state so colour is never the only cue; the pill shows the short label.
+STATES = {
+    "idle": ("○", "Idle", "Idle, mic off"),
+    "waiting": ("◎", "Wake word", "Listening for the wake word"),
+    "listening": ("◉", "Listening", "Listening to you"),
+    "thinking": ("◐", "Thinking", "Thinking"),
+    "speaking": ("▶", "Speaking", "Speaking"),
+    "muted": ("⊘", "Muted", "Muted"),
+    "error": ("✕", "Error", "Something went wrong"),
+    "offline": ("⌁", "Offline", "Offline, local model only"),
+}
 ERROR_SECONDS = 5
 THINK_SECONDS = 60
 TIER_SECONDS = 20
@@ -31,19 +41,22 @@ class Snapshot:
     warming: bool = False
 
 
-def resolve_state(s):
-    """One of STATES. A fault outranks everything, then no brain, then what Jarvis is doing right now."""
+def resolve(s):
+    """The one state for the pill, the main window and anything else that shows it. A switched-off mic outranks everything; then a fault, then muted,
+    then what Jarvis is doing right now; with nothing going on it is waiting for the wake word, or offline when no brain is reachable."""
+    if s.paused:
+        return "idle"
     if s.error:
         return "error"
-    if s.offline:
-        return "offline"
+    if s.muted:
+        return "muted"
     if s.speaking:
         return "speaking"
     if s.thinking:
         return "thinking"
-    if s.hearing and not s.paused:
+    if s.hearing:
         return "listening"
-    return "idle"
+    return "offline" if s.offline else "waiting"
 
 
 class Tracker:
@@ -71,6 +84,22 @@ class Tracker:
 def cloud_levels():
     from ..brain import brain
     return {name: brain.provider_state(name)[0] for name in ("groq", "openrouter", "ollama")}
+
+
+TRACKER = Tracker()
+_attached = [False]
+
+
+def attach():
+    """Start following the event bus once, for every window that shows the state."""
+    if not _attached[0]:
+        _attached[0] = True
+        events.listeners.append(TRACKER.on_event)
+
+
+def current(levels=None):
+    attach()
+    return snapshot(TRACKER, levels)
 
 
 def snapshot(tracker, levels=None):
@@ -120,11 +149,6 @@ def connection_label(s):
     if s.offline:
         return "offline"
     return "online" if s.online else "local only"
-
-
-def state_label(name):
-    return {"idle": "Ready", "listening": "Listening", "thinking": "Thinking", "speaking": "Speaking", "error": "Something went wrong",
-            "offline": "Offline"}[name]
 
 
 def greeting(now=None):

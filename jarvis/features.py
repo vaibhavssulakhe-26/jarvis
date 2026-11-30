@@ -13,7 +13,8 @@ MIN_SCORE = 0.38
 
 # page names are the ones the new window knows; "globe" and "bubbles" are the two halves of the first screen
 SECTIONS = (
-    ("Home", "home globe start main screen back", ("globe",)),
+    ("Home", "home start main screen back overview", ("page", "Home")),
+    ("3D", "3d models model print printer stl scad hologram versions slicer", ("page", "3D")),
     ("Settings", "settings preferences options configuration theme keys diagnostics", ("page", "Settings")),
     ("Notes", "notes documents files knowledge memory graph search notes", ("page", "Notes")),
     ("Chat", "chat conversation talk messages thread type", ("page", "Chat")),
@@ -43,8 +44,6 @@ SETTINGS = (
     ("Accent colour", "accent colour color highlight hue personalise theme", _settings_page("customize")),
     ("Background", "background wallpaper backdrop colour dark", _settings_page("customize")),
     ("Theme and colours", "theme colour color hue appearance look dark", _settings_page("customize")),
-    ("Globe look", "globe look dots size glow density sphere", _settings_page("customize")),
-    ("Animation intensity", "animation intensity motion particles speed calm", _settings_page("customize")),
     ("Chat appearance", "chat appearance text size font spacing bubbles", _settings_page("customize")),
     ("Reply language", "reply language english hindi kannada speak talk answer respond switch", _settings_page("customize")),
     ("Assistant personality", "personality tone style friendly formal playful concise coach", _settings_page("customize")),

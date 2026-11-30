@@ -42,27 +42,9 @@ A personal voice assistant that runs locally on Linux. Talk to it, it listens, t
   command and Jarvis offers the normal browser. "What can you do" and "can you code" are answered from the tool list, never guessed.
 - Browser control: "go to github", "search cats on YouTube", "click About us", "scroll down", "read this page", "go back", "new tab",
   "close tab". Own profile, no typing into secret fields, risky clicks and downloads wait for a yes
-- New window: `python -m jarvis.main` opens fullscreen on a globe and nothing else (F11 leaves fullscreen). Scroll down, click the globe or press Enter for seven floating
-  bubbles (Settings, Notes, Home, Chat, Web Search, Media, Stats); Home, scroll up or Esc comes back. A small panel at the bottom always shows state, microphone,
-  connection and brain (local or advanced). Ctrl+K (or the search icon) opens a palette over every feature, setting and tool: "change assistant voice", "delete memory".
-  Tab and the arrow keys work everywhere. Move the mouse over the globe: it tilts, a light follows the pointer, stars drift away and a faint trail follows; a click ripples and dragging spins the globe. The bubbles travel slowly round the centre.
-  Reduced motion and low power are in Settings and the palette.
 - Edge pill (default, `python -m jarvis.main`): a slim bar with the status, three usage rings (advanced calls, Groq, OpenRouter) and a gear that opens the glass main window (menu, chat, search). `--quickbar` opens the older quick-bar, a small window with a text box, a mic button, a status line and the last reply; type `@` for modes (advanced, notes, model, holo). `--full` opens the globe screen, as does the Expand button on the quick-bar.
-- Home shows system gauges, provider cards with last latency, memory, a large core with the J.A.R.V.I.S title, a live feed, active agents,
-  a mission timeline and a voice waveform strip. The window size is remembered. Below 1 GB free memory a LOW RAM chip appears and low power is on.
-- Themes: Ice (default, cyan with violet), Cyan, Amber (amber with red), Green, Red, Purple, Pink, White or a custom hue (Settings), by the top bar button, or by voice: "change theme to red",
-  "next theme", "random theme". Optional state colours and hue cycling. The choice is saved in `data/settings.json`.
-- Low power mode (Settings, or automatic below 1.5 GB free): 15 fps, 40 points, no rings. Animation stops while the window is hidden or minimised.
-- "Jarvis stats": last test pass rate, average tokens and which brain answered how often
-- Live answers: weather, news, scores and prices ("what's the weather in Pune", "latest news on ISRO") are looked up with DuckDuckGo plus
-  trafilatura, no browser window; the top three pages are summarised in one sentence and the sources are named. A browser opens only for "open ..."
-- `BRAIN=offline` never calls a cloud provider (or cloud speech recognition); the mode is shown in the dashboard top bar
-- Routines (`data/routines.md`): a morning briefing (unread mail, top 10 by importance, today's calendar, reminders, next roadmap item, focus
-  status), a nightly inbox triage and a nightly notes reindex run on a schedule and catch up after the laptop was off. Say "morning briefing",
-  "what's important in my email", "what's on my calendar", "add routine at 9 pm reindex my notes", "list routines", "run the morning briefing now",
-  "draft a reply to Priya" (saved in Gmail Drafts and the clipboard, never sent)
-- "Run diagnostics" (or `python -m jarvis.doctor`) checks the mic, wake model, keys, Ollama, mpv, tesseract, browser, voice, memory and venv
-- "Show my failures" lists the last ten failed or corrected requests from `data/traces.jsonl`; `python -m jarvis.bench` times the 30 eval phrases
+- The main window (the gear on the pill) has a menu: Home and Chat (the conversation, with files dropped on it, the @ modes, Talk and STOP), Notes (graph, search, remembered facts), Models, 3D (your models, their versions and checks, hand-off to the slicer), Media,
+  Code, Web, Study and Jobs (when switched on), Settings, and Activity and Stats in the footer. Ctrl+K searches the menu and every feature; Esc, Alt-free keyboard use and visible focus rings work throughout. Closing it returns to the pill.
 
 ## Job-search helper (optional, `JOBS=on`)
 
@@ -189,7 +171,7 @@ resizable chat drawer (Ctrl+J). Text reads at 4.5 to 1 or better in every theme.
   Say "next class", "what's today's schedule", "what's due this week", "add deadline report on friday", "add class monday 9 to 10 data structures room 204".
 - "task: buy a cable" appends to `data/tasks.md`; "list tasks", "done 2", "clear done". Open tasks appear in the brief.
 - The morning brief (`BRIEFING_TIME`) now has today's classes, deadline countdowns, open tasks, a study set and a one line focus suggestion. One brain call
-  for the whole brief (under 800 tokens in and out), or a template without a brain. At that time it is shown on the dashboard, spoken (three sentences) and sent to Telegram.
+  for the whole brief (under 800 tokens in and out), or a template without a brain. At that time it is shown in the main window, spoken (three sentences) and sent to Telegram.
 
 ### Email digest
 - `EMAIL_DIGEST_TIME` (18:00): the last 24 hours of mail, read only, sorted into Needs attention, Good to know and Promotions. Rules first, one model call for the unclear ones,
@@ -316,7 +298,7 @@ ui/ PyQt6 interface
    `data/eval/bench-<date>.json`; the Stats page shows the latest. `python scripts/replay_failures.py` replays failed or corrected requests.
    `python scripts/eval_phrases.py` sends 30 phrases through the router with a mocked brain and saves `data/eval/<date>.json`
    (`--scratch` keeps the result out of `data/`). Then say or type "jarvis stats".
-3. Dashboard without a display: `QT_QPA_PLATFORM=offscreen python scripts/dashboard_check.py`. Text mode without a microphone: `python -m jarvis.main --text`, then try "quiz me on trees", "note: test", "start focus 1",
+3. The windows without a display: `QT_QPA_PLATFORM=offscreen python scripts/glass_check.py` (and `pill_check`, `app_check`). Text mode without a microphone: `python -m jarvis.main --text`, then try "quiz me on trees", "note: test", "start focus 1",
    "search my notes for graphs", "go to example.com".
 4. With a microphone, use the list in `NOTES.md` ("Needs a real microphone").
 5. One feature at a time: `rag_check`, `study_check`, `focus_check`, `screen_check`, `coder_build_check` (needs network for the Flask
@@ -324,7 +306,7 @@ ui/ PyQt6 interface
 
 ### How to test phases 30 and 31
 - `core_check` (25 must-always-work phrases end to end with a scripted fake model, plus truthfulness, deny list, offline prefix and outage checks; the pass rate is shown on the Stats page), `encoding_check`
-  (smart quotes, an em dash, Hindi and Kannada through the router, chat, logs, files, API replies and the window) and `dashboard_check` (layout, contrast, masking, separate logs, previews in `data/ui-previews/`, memory).
+  (smart quotes, an em dash, Hindi and Kannada through the router, chat, logs, files, API replies and the window) and `glass_check` (menu, every page, contrast, masking, hidden-window rule).
   By hand: ask "who are you, are you offline", "what is in my pictures folder", "open the 3rd picture in my pictures", set a wrong Groq key and watch the one-time outage line.
 
 ### How to test phases 22 to 28
@@ -351,7 +333,7 @@ Requires `.env` with API credentials. See `.env.example`.
 The Activity page logs every failed local call with its kind, exception, URL and model. The first question after idle can take about 30 s on a CPU-only laptop; Jarvis preloads the model at start.
 
 ## Settings
-Open Settings from the bubbles or Ctrl+K. **Profile** sets your full name, preferred name, nickname and preferences; they apply at once and are kept. **Memory** lists everything Jarvis remembers, lets you search, edit,
+Open Settings from the main window's menu or Ctrl+K. **Profile** sets your full name, preferred name, nickname and preferences; they apply at once and are kept. **Memory** lists everything Jarvis remembers, lets you search, edit,
 delete and clear it, pause remembering and switch categories (other people and health are off by default; passwords, keys and card numbers are never stored). **Customization** changes the accent colour, background,
-globe, animation intensity, chat text, personality and voice. **Models and providers** shows each brain, whether it is configured, what its last real call did, its usage and errors, and lets you pick a model.
+chat text, personality and voice. **Models and providers** shows each brain, whether it is configured, what its last real call did, its usage and errors, and lets you pick a model.
 API keys are entered only in `.env` (see `.env.example`); to add another OpenAI-compatible provider set `EXTRA_PROVIDERS=name`, `NAME_URL`, `NAME_API_KEY` and `NAME_MODEL`.

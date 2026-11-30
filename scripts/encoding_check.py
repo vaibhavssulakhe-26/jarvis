@@ -144,34 +144,31 @@ with mock.patch.object(brain._http, "post", lambda *a, **k: r):
     msg, code = brain._groq_tools([{"role": "system", "content": "s"}, {"role": "user", "content": "x"}], [], 50)
 check("a function-calling reply keeps the text intact", msg and msg["content"] == TEXT, str(msg))
 
-# the dashboard
-from jarvis.ui.dashboard import window  # noqa: E402
+# the main window
+from jarvis.ui import glass  # noqa: E402
 
-win = window.Dashboard()
+win = glass.Glass(None, listen=True)
 win.show()
 pump(0.3)
 threads.add("user", TEXT)
 threads.add("assistant", "**" + TEXT + "**", tier="fast")
-pump(0.3)
-chat = win.pages["Home"].chat
-check("chat cards show the text", any(TEXT in b.body.toPlainText() for b in chat.bubbles if b.role == "user") and any(TEXT in b.body.toPlainText() for b in chat.bubbles if b.role == "assistant"))
-window.events.emit("sys", "log " + TEXT)
-window.events.emit("build", "build " + TEXT)
+pump(0.5)
+check("chat shows the text", any(TEXT in l.text() for l in win.labels))
+glass.events.emit("sys", "log " + TEXT)
+glass.events.emit("build", "build " + TEXT)
 pump(0.2)
-win.go("Activity")
+win.select("Activity")
 win.pages["Activity"].refresh()
-win.go("Code")
+win.select("Code")
 win.pages["Code"].refresh()
 check("the activity log shows the text", TEXT in win.pages["Activity"].log.toPlainText())
 check("the build log shows the text", TEXT in win.pages["Code"].log.toPlainText())
 seen = []
 with mock.patch.object(core, "handle", lambda text, via_wake=True: seen.append(text)):
-    chat.entry.setText(TEXT)
-    chat.send()
-    win.cmd.setText(TEXT)
+    win.entry.setPlainText(TEXT)
     win.send()
     pump(0.3)
-check("typing the text in the chat box and the command bar sends it unchanged", seen == [TEXT, TEXT], str(seen))
+check("typing the text in the chat box sends it unchanged", seen == [TEXT], str(seen))
 label = QLabel(TEXT)
 edit = QTextEdit()
 edit.setPlainText(TEXT)

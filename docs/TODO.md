@@ -15,10 +15,10 @@ Source: the improvement report (Documents/Learning file/JARVIS-IMPROVEMENT-REPOR
   Not done in stage C: one long-lived audio sink (the player is one process per sentence; a change touches the whole queue, so it needs its own phase);
   wake-word aliases from `WAKE_WORD=alexa` are untouched (report item "intersect aliases with NAME_ALIASES").
 
+- Stage D (in review): pill label fix, one state resolver, hidden windows never updated (the atspi log), every page in the main window, old UI deleted, `features_check` and `app_check`.
+  Left over: `local.log_turn`'s "UI throttled" text and the `throttled` field in `local-turns.json` (dead since the animation throttle went), the window's markdown rendering and copy buttons, the orb and the classic themes.
+
 ## Next
-- Stage D: pill label, one state resolver, 14b accessibility text events ("qt.accessibility.atspi: Received text event for invalid interface" while
-  replies stream: find the widget that posts text updates for a dead object and fix the cause, no log filter), move every page into the glass window,
-  delete the old UI.
 - Stage E: hygiene (research follow-up data, silent handlers, traces write failures, doctor --strict, systemd verify, lint, pins).
 
 ## Future work (not started)

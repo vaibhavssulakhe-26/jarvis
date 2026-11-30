@@ -1,12 +1,9 @@
-"""The design system of the new window: tokens (colour, spacing, radius, motion), pre-rendered backdrop and glass, the motion budget and the
-settings that cut it. Every colour of the globe screen, the bubbles, the bottom panel and the palette comes from here."""
+"""The design system of the pill and the main window: tokens (colour, spacing, radius, motion), the pre-rendered glass surfaces, the saved look (accent,
+background, chat size) and the low power and reduced motion switches. Every colour of the windows comes from here."""
 import random
-from dataclasses import dataclass
 
 from PyQt6.QtCore import QEasingCurve, QPointF, QRectF, Qt
-from PyQt6.QtGui import QColor, QFont, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap, QRadialGradient
-
-from .dashboard import themes
+from PyQt6.QtGui import QColor, QFont, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap
 
 BG = "#06070b"
 BG_DEPTH = "#161a45"
@@ -26,7 +23,7 @@ RADIUS = {"s": 8, "m": 14, "l": 22}
 MOTION = {"fast": 120, "base": 240, "slow": 520}
 EASE = QEasingCurve.Type.OutCubic
 FONT_FAMILIES = ["Inter", "Noto Sans", "Cantarell", "DejaVu Sans", "sans-serif"]
-MIN_WIDTH, MIN_HEIGHT = 720, 520
+MIN_WIDTH, MIN_HEIGHT = 720, 460
 
 
 def font(size=11, weight=QFont.Weight.Light):
@@ -80,12 +77,9 @@ THEMES = {
     "ember": {"label": "Ember", "accent": "#ffb84d", "background": "black", "classic": "amber"},
     "rose": {"label": "Rose", "accent": "#ff7aa8", "background": "plum", "classic": "pink"},
 }
-GLOBE_OPTIONS = {"density": ("sparse", "normal", "dense"), "size": ("small", "normal", "large"), "glow": ("soft", "normal", "strong")}
-GLOBE_FACTORS = {"density": {"sparse": 0.6, "normal": 1.0, "dense": 1.35}, "size": {"small": 0.27, "normal": 0.34, "large": 0.40}, "glow": {"soft": 0.55, "normal": 1.0, "strong": 1.45}}
 CHAT_SIZES = (10, 11, 12, 13, 14)
 CHAT_DENSITY = ("comfortable", "compact")
-DEFAULTS = {"accent": ACCENT_DEFAULT, "background": "indigo", "globe": {"density": "normal", "size": "normal", "glow": "normal"}, "intensity": 100,
-            "chat": {"size": 11, "density": "comfortable"}}
+DEFAULTS = {"accent": ACCENT_DEFAULT, "background": "indigo", "chat": {"size": 11, "density": "comfortable"}}
 listeners = []
 version = [0]
 
@@ -95,19 +89,11 @@ def settings():
     from ..voice import voices
     saved = voices.read_settings().get("ui2")
     saved = saved if isinstance(saved, dict) else {}
-    out = {"accent": DEFAULTS["accent"], "background": "indigo", "globe": dict(DEFAULTS["globe"]), "intensity": 100, "chat": dict(DEFAULTS["chat"])}
+    out = {"accent": DEFAULTS["accent"], "background": "indigo", "chat": dict(DEFAULTS["chat"])}
     if isinstance(saved.get("accent"), str) and saved["accent"].startswith("#") and QColor(saved["accent"]).isValid():
         out["accent"] = QColor(saved["accent"]).name()
     if saved.get("background") in BACKGROUNDS:
         out["background"] = saved["background"]
-    g = saved.get("globe") if isinstance(saved.get("globe"), dict) else {}
-    for k, opts in GLOBE_OPTIONS.items():
-        if g.get(k) in opts:
-            out["globe"][k] = g[k]
-    try:
-        out["intensity"] = max(0, min(100, int(saved.get("intensity", 100))))
-    except (TypeError, ValueError):
-        pass
     c = saved.get("chat") if isinstance(saved.get("chat"), dict) else {}
     if c.get("size") in CHAT_SIZES:
         out["chat"]["size"] = c["size"]
@@ -123,24 +109,20 @@ def apply():
     bg = BACKGROUNDS[s["background"]]
     BG, BG_DEPTH, PANEL = bg["bg"], bg["depth"], bg["panel"]
     ACCENT = readable(s["accent"]).name()
-    _cache["bg"] = None
     _cache["glass"].clear()
     version[0] += 1
 
 
 def update(**changes):
-    """Save a change to the look (accent, background, globe, intensity, chat; globe and chat take partial dicts), apply it now and tell the listeners."""
+    """Save a change to the look (accent, background, chat; chat takes a partial dict), apply it now and tell the listeners."""
     from ..voice import voices
     cur = settings()
     if "accent" in changes and QColor(str(changes["accent"])).isValid():
         cur["accent"] = QColor(str(changes["accent"])).name()
     if changes.get("background") in BACKGROUNDS:
         cur["background"] = changes["background"]
-    for key in ("globe", "chat"):
-        if isinstance(changes.get(key), dict):
-            cur[key].update(changes[key])
-    if "intensity" in changes:
-        cur["intensity"] = changes["intensity"]
+    if isinstance(changes.get("chat"), dict):
+        cur["chat"].update(changes["chat"])
     data = voices.read_settings()
     data["ui2"] = cur
     voices.write_settings(data)
@@ -156,12 +138,6 @@ def update(**changes):
 def apply_theme(key):
     spec = THEMES[key]
     return update(accent=spec["accent"], background=spec["background"])
-
-
-def globe_look():
-    """(size as a fraction of the screen, glow multiplier) for the globe."""
-    g = settings()["globe"]
-    return GLOBE_FACTORS["size"][g["size"]], GLOBE_FACTORS["glow"][g["glow"]]
 
 
 def pages_qss():
@@ -186,8 +162,8 @@ def chat_qss():
     """Style for the chat bubbles: text size and spacing."""
     c = settings()["chat"]
     pad = 6 if c["density"] == "compact" else 12
-    return (f"QFrame#bubble_user QLabel, QFrame#bubble_bot QLabel {{ font-size: {c['size']}pt; }} "
-            f"QFrame#bubble_user, QFrame#bubble_bot {{ padding: {pad}px; }}")
+    return (f"QFrame#user QLabel, QFrame#bot QLabel {{ font-size: {c['size']}pt; }} "
+            f"QFrame#user, QFrame#bot {{ padding: {pad}px; }}")
 
 
 def contrast_pairs():
@@ -201,73 +177,61 @@ def contrast_pairs():
     return pairs
 
 
-@dataclass(frozen=True)
-class Budget:
-    """What the animation may spend. Low power cuts frames, particles and globe points; reduced motion also stops drift, parallax and transitions."""
-    fps: int
-    particles: int
-    points: int
-    drift: bool
-    parallax: bool
-    transitions: bool
-    spin: float
-    tilt: bool = True
-    trail: int = 16
-    ripples: bool = True
-    inertia: bool = True
-    cursor: bool = True
+UI_FLAGS = ("low_power", "reduced_motion")
 
 
-def budget(low=False, reduced=False, intensity=100, density=1.0, busy=False):
-    """Reduced motion keeps what the hand drives (the light spot, dragging the globe) and drops what moves by itself: tilt, parallax, particles, trail, ripples, inertia."""
-    i = max(0, min(100, intensity)) / 100
-    if busy:
-        return Budget(15, 0, int(420 * density), False, False, True, 0.3, False, 0, False, False, False)
-    if reduced:
-        return Budget(15, 0, int((420 if low else 700) * density), False, False, False, 0.0, False, 0, False, False)
-    if low:
-        return Budget(15, int(80 * i), int(420 * density), i > 0, i > 0, True, 0.3 + 0.7 * i, True, round(6 * i), True, True)
-    return Budget(30, int(300 * i), int(1100 * density), i > 0, i > 0, True, 0.3 + 0.7 * i, True, round(16 * i), True, True)
+def ui_flags():
+    """{low_power, reduced_motion} from settings.json ("ui"); anything missing is off."""
+    from ..voice import voices
+    saved = voices.read_settings().get("ui")
+    saved = saved if isinstance(saved, dict) else {}
+    return {k: bool(saved.get(k)) for k in UI_FLAGS}
+
+
+def set_ui_flag(name, on):
+    """Save low power or reduced motion, then tell the listeners so the windows pick up the new motion budget."""
+    from ..voice import voices
+    if name not in UI_FLAGS:
+        return
+    data = voices.read_settings()
+    flags = dict(data["ui"]) if isinstance(data.get("ui"), dict) else {}
+    flags[name] = bool(on)
+    data["ui"] = flags
+    voices.write_settings(data)
+    version[0] += 1
+    for fn in list(listeners):
+        try:
+            fn()
+        except Exception:
+            pass
+
+
+def load_window():
+    """The saved size of the main window, or the default."""
+    from ..voice import voices
+    try:
+        w, h = voices.read_settings().get("glass_window", GLASS_SIZE)
+        return max(MIN_WIDTH, min(4000, int(w))), max(MIN_HEIGHT, min(3000, int(h)))
+    except (OSError, ValueError, TypeError):
+        return GLASS_SIZE
+
+
+def save_window(w, h):
+    from ..voice import voices
+    data = voices.read_settings()
+    data["glass_window"] = [int(w), int(h)]
+    voices.write_settings(data)
 
 
 def low_power():
-    return bool(themes.load()[2].get("low_power"))
+    return ui_flags()["low_power"]
 
 
 def reduced_motion():
-    return bool(themes.load()[2].get("reduced_motion"))
+    return ui_flags()["reduced_motion"]
 
 
-def current_budget():
-    s = settings()
-    from ..brain import local
-    return budget(low_power(), reduced_motion(), s["intensity"], GLOBE_FACTORS["density"][s["globe"]["density"]], busy=local.generating())
-
-
-_cache = {"bg": None, "glass": {}}
-
-
-def backdrop(w, h):
-    """Near-black with a soft depth colour behind the middle of the screen, rendered once per size and background."""
-    key = (w, h, version[0])
-    if _cache["bg"] and _cache["bg"][0] == key:
-        return _cache["bg"][1]
-    pm = QPixmap(max(1, w), max(1, h))
-    p = QPainter(pm)
-    lin = QLinearGradient(0, 0, 0, h)
-    lin.setColorAt(0, QColor("#090a12"))
-    lin.setColorAt(1, QColor(BG))
-    p.fillRect(pm.rect(), lin)
-    rad = QRadialGradient(QPointF(w / 2, h * 0.45), max(w, h) * 0.7)
-    c0, c1 = QColor(BG_DEPTH), QColor(BG_DEPTH)
-    c0.setAlpha(210)
-    c1.setAlpha(0)
-    rad.setColorAt(0, c0)
-    rad.setColorAt(1, c1)
-    p.fillRect(pm.rect(), rad)
-    p.end()
-    _cache["bg"] = (key, pm)
-    return pm
+_cache = {"glass": {}}
 
 
 def glass(w, h, radius=RADIUS["m"], hot=False):
@@ -304,7 +268,7 @@ def glass(w, h, radius=RADIUS["m"], hot=False):
 
 # the edge pill and the glass window: sizes, the two warning thresholds for the usage rings, and the translucent surface
 PILL_SIZE = (64, 288)
-GLASS_SIZE = (860, 600)
+GLASS_SIZE = (1180, 700)
 GLASS_MENU = {"wide": 360, "narrow": 72}
 RING_WARN, RING_FULL = 80, 100
 GLASS_ALPHA = 238

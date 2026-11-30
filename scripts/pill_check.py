@@ -96,14 +96,21 @@ check("pill is a slim vertical bar", (p.width(), p.height()) == design.PILL_SIZE
 check("frameless and not always on top", bool(p.windowFlags() & Qt.WindowType.FramelessWindowHint) and not p.windowFlags() & Qt.WindowType.WindowStaysOnTopHint)
 
 S = status.Snapshot
-cases = {"idle": S(paused=True), "waiting": S(), "listening": S(hearing=True), "thinking": S(thinking=True), "speaking": S(speaking=True), "muted": S(muted=True)}
+cases = {"idle": S(paused=True), "waiting": S(), "listening": S(hearing=True), "thinking": S(thinking=True), "speaking": S(speaking=True), "muted": S(muted=True),
+         "error": S(error=True), "offline": S(offline=True)}
 seen = {}
 for key, snap in cases.items():
     p.poll(snap)
+    short = status.STATES[key][1]
     seen[key] = p.status.text()
-    check(f"state {key} reads '{pill.LABELS[key]}'", p.state_key == key and pill.LABELS[key] in p.status.text())
-check("six distinct labels and shapes", len(set(seen.values())) == 6 and len({t.split("\n")[0] for t in seen.values()}) == 6)
-check("labels are Idle, Wake word, Listening, Thinking, Speaking, Muted", list(pill.LABELS.values()) == ["Idle", "Wake word", "Listening", "Thinking", "Speaking", "Muted"])
+    check(f"state {key} reads '{short}'", p.state_key == key and short in p.status.text())
+check("every state has its own label and shape", len(set(seen.values())) == 8 and len({t.split("\n")[0] for t in seen.values()}) == 8)
+check("the six main labels are Idle, Wake word, Listening, Thinking, Speaking, Muted", [status.STATES[k][1] for k in ("idle", "waiting", "listening", "thinking", "speaking", "muted")]
+      == ["Idle", "Wake word", "Listening", "Thinking", "Speaking", "Muted"])
+fm = p.status.fontMetrics()
+widest = max(max(fm.horizontalAdvance(line) for line in t.split("\n")) for t in seen.values())
+check("no label is wider than the status button", widest <= p.status.width() - 6, f"{widest} px in {p.status.width()} px")
+check("the status button spans the pill", p.status.width() >= p.width() - 6, f"{p.status.width()} of {p.width()}")
 
 state.update(paused=False)
 p.state_key = "waiting"
@@ -161,23 +168,22 @@ with mock.patch("jarvis.ui.ui.shutdown_all") as down, mock.patch.object(p.popove
     p.quit_all(exit_process=False)
 check("closing the pill quits Jarvis", down.called and p.quitting)
 
+# the one resolver
+check("the resolver orders a fault above muted and speaking", status.resolve(S(error=True, speaking=True, muted=True)) == "error"
+      and status.resolve(S(muted=True, speaking=True)) == "muted" and status.resolve(S(paused=True, error=True)) == "idle")
+check("offline shows only when nothing else is going on", status.resolve(S(offline=True, thinking=True)) == "thinking" and status.resolve(S(offline=True)) == "offline")
+
 # flags
-with mock.patch("jarvis.ui.pill.run") as pl, mock.patch("jarvis.ui.quickbar.run") as quick, mock.patch("jarvis.ui.shell.run") as full, mock.patch.object(sys, "argv", ["jarvis"]):
+with mock.patch("jarvis.ui.pill.run") as pl, mock.patch.object(sys, "argv", ["jarvis"]):
     core.main()
-check("no flag opens the pill", pl.called and not quick.called and not full.called)
-with mock.patch("jarvis.ui.pill.run") as pl, mock.patch("jarvis.ui.quickbar.run") as quick, mock.patch("jarvis.ui.shell.run") as full, mock.patch.object(sys, "argv", ["jarvis", "--quickbar"]):
-    core.main()
-check("--quickbar opens the old quick-bar", quick.called and not pl.called and not full.called)
-with mock.patch("jarvis.ui.pill.run") as pl, mock.patch("jarvis.ui.quickbar.run") as quick, mock.patch("jarvis.ui.shell.run") as full, mock.patch.object(sys, "argv", ["jarvis", "--full"]):
-    core.main()
-check("--full opens the globe screen", full.called and not pl.called and not quick.called)
+check("no flag opens the pill", pl.called)
 out = io.StringIO()
-with mock.patch("jarvis.ui.pill.run") as pl, mock.patch("jarvis.ui.quickbar.run") as quick, mock.patch("jarvis.ui.shell.run") as full, \
-        mock.patch.object(core, "start") as start, mock.patch.object(core, "listen") as listen, mock.patch.object(sys, "argv", ["jarvis", "--help"]), redirect_stdout(out):
+with mock.patch("jarvis.ui.pill.run") as pl, mock.patch.object(core, "start") as start, mock.patch.object(core, "listen") as listen, \
+        mock.patch.object(sys, "argv", ["jarvis", "--help"]), redirect_stdout(out):
     core.main()
 text = out.getvalue()
-check("--help lists every flag and starts nothing", all(f in text for f in ("--full", "--quickbar", "--text", "--no-ui", "--help"))
-      and not (pl.called or quick.called or full.called or start.called or listen.called))
+check("--help lists every flag and starts nothing", all(f in text for f in ("--text", "--no-ui", "--help")) and "--full" not in text and "--quickbar" not in text
+      and not (pl.called or start.called or listen.called))
 
 check("no exception reached the Qt event loop", not problems, "".join(problems)[-500:])
 sys.exit(1 if bad else 0)

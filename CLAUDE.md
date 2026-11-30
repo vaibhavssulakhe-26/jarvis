@@ -181,20 +181,11 @@ the `@tool` decorator; modules with their own tools are imported at the bottom o
   `_describe_click` asked and a yes arrived), downloads cancelled until `confirm_download`, `safe_url` allows http and https only, and
   `page_prompt` marks page text as data. "open <domain>" and "search X on Google" use it only when `browser.ready()`; otherwise the old
   `open_site` / `web_search` run. `coder.open_web` uses it for "run it" on web apps.
-- Dashboard: `ui/dashboard/` (`python -m jarvis.main` opens it; `--no-ui` is headless, `--text` is typed). `themes.py` (no Qt: presets, hue, saving into
-  `data/settings.json` next to the voice choice) and `theme.py` (the live `Theme`: every colour and the whole stylesheet come from it, a change
-  fades 400 ms, glow sprites are cached per theme) are the only places with colour values. `widgets.py` holds the `Clock` (one timer, 30 fps, 15 in
-  low power, stopped while hidden), `Orb`, `RingGauge`, `Panel` and `MemoryGraph`, all QPainter, no graphics effects. `pages.py` has the eight pages
-  and the confirm bar; `window.py` the window, tray and `quit_all`. The voice loop is `ui.start_core`; the window gets lines through `events`
-  (`you`, `jarvis`, `sys`, plus `route` and `provider` from `main` and `brain.route`) and a Qt signal. `events.out_level` is the loudness of the
-  line being spoken (`voice.envelope`). Voice theme changes go through `theme_tools.change_theme`, which saves and sets the `theme_at` state key.
 - Confirmations: `check_pending` accepts a loose yes (the pending tool's own verb with filler, such as "close it") and never routes the rest of the sentence
   again. `apps.THIS_WINDOW` words name the focused window in the question. `capabilities.ASK` / `CAN` answer from `TOOLS` (`answer_can`). `tools.ALWAYS` is
   empty: `remember` is offered only for remember, note or save. `coder.is_vague` makes `build_project` ask one question (`take_spec` takes the answer).
   Browser: `BROWSER_SEARCH` (default duckduckgo), `is_blocked` stops at captcha pages (`browse_external` hands the URL to xdg-open), `_Worker.run` relaunches
   once on `TargetClosedError`.
-- Home page extras: `events.busy` (set in `main.do_tool` through `agent_of`) drives the Active agents panel, `brain.LATENCY` the provider cards,
-  `rag.last_indexed` the memory panel; the window size is saved by `themes.save_window`. `scripts/dashboard_check.py` saves previews to `data/ui-previews/`.
 - Check scripts in `scripts/` run without a mic or accounts; each feature has its own `*_check.py`. `scripts/all_checks.sh` runs them all.
 
 ## Conventions
@@ -214,8 +205,7 @@ the `@tool` decorator; modules with their own tools are imported at the bottom o
   `research/live.py` (`live_answer`, matched in `main.DIRECT` by `live.is_live`) searches DuckDuckGo's HTML endpoint with requests, reads the top three pages
   with trafilatura, makes one small brain call (or uses the snippets) and names the sources. A sentence with "open" does not match.
 - `BRAIN=hybrid|offline` (`config.brain_mode()`, `config.offline()`): offline makes `brain.route` local only and turns off Groq, OpenRouter, the vision
-  call, the warm-up and cloud STT. The dashboard top bar shows it.
-- Themes: each preset keeps its panel and background at the accent's hue; `dashboard_check` prints every accent and asserts purple (hue 275 to 295 and red at least 70 percent of blue), plus the pink and red hue ranges and that each panel tint follows its accent.
+  call, the warm-up and cloud STT. The main window's status strip shows it.
 - Media: `play.rank` drops candidates that fail the ranking (live streams stay last as a fallback). `play._state["now"]` is the item that actually started;
   `play.now()` gives (item, queue index) for the Media page and returns None only when `mpvctl.active()` is false.
 - Notes page: reads `rag.scan()` (NOTES_DIR plus RAG_FOLDERS, .md .txt .pdf), links notes that share keywords, and shows indexed and on-disk counts.
@@ -234,7 +224,7 @@ the `@tool` decorator; modules with their own tools are imported at the bottom o
   starting "no", "I said", "I meant" and so on within 90 seconds marks the earlier line corrected). `jarvis/evalkit.py` holds the 30 phrases and the
   router probe used by `scripts/eval_phrases.py`, `jarvis/bench.py` and `scripts/replay_failures.py`.
 - Offline model: `brain.pick_ollama_model(names, free)` takes `OLLAMA_MODEL` when installed, else the largest installed chat model that fits (under 2 GB free
-  1B, 2 to 4 GB up to 4B, above 4 GB up to 9B). It is chosen at startup, printed, and shown in the dashboard Core panel.
+  1B, 2 to 4 GB up to 4B, above 4 GB up to 9B). It is chosen at startup, printed, and shown on the Activity page.
 - New checks: `live_check`, `routines_check`, `doctor_check`, `traces_check`.
 - Wake word anywhere and echo: `Ears.roll` keeps 4 seconds of idle audio; on a wake hit `ears.take_preroll` keeps speech spoken before the wake word
   ("play something Jarvis") and `drop_name` removes the name from anywhere in the transcript. `voice/echo.py` (`EchoGate`) learns the microphone level
@@ -253,15 +243,14 @@ the `@tool` decorator; modules with their own tools are imported at the bottom o
 - Jobs (`JOBS=on`): `jobs/tracker.py` (data/jobs.json), `jobs/analyse.py` (extract, compare with data/profile.md, one brain call, `LAST`), `jobs/drafts.py`
   (clipboard plus `mail.save_draft(..., reply=False)`), `jobs/mailflag.py` (recruiter mail words, suggestions in data/job-suggestions.json, applied only through
   the confirm tool `job_mail_updates`), `jobs/interview.py` (spoken mock interview; `main._handle` calls `interview.take` after `study.take`),
-  `actions/job_tools.py` (tools are registered only when JOBS=on) and the Jobs dashboard page.
+  `actions/job_tools.py` (tools are registered only when JOBS=on) and the Jobs page of the main window.
 - Small JSON files under data/ are read and written through `core/jsonfile.py` (`read(path, default, kind)`, atomic `write`); settings.json goes through `voices.read_settings` / `write_settings`.
 
 - Listening in noise: `voice/vad.py` (Silero via onnxruntime, then webrtcvad, then loudness; `Endpointer` ends at 0.8 s of silence or `MAX_RECORD_SECONDS`, 12),
   `voice/ptt.py` (`PTT_KEY` or the Talk button, hold to record, no wake word), `voice/listen.py` (crowd mode: `CROWD_MODE`, Settings, "crowd mode on/off"; wake word for
   every command, no follow-up window, threshold from the noise floor). `Ears._finish` always returns to idle. `NOISE_SUPPRESS=on` runs `vad.denoise` on a recording.
   `events.mic` holds floor, threshold, mode and detector for the meter and `doctor.check_listening`. `scripts/listen_check.py`.
-- Chat: `memory/threads.py` keeps one shared thread (typed and spoken, redacted) in `data/chats/`; `main.start` attaches it to the event bus. `ui/dashboard/chat.py` is
-  `ChatView` (the Chat page, and the compact dock on the other pages). `actions/attach.py` answers questions about a dropped PDF, text or image. `scripts/chat_check.py`.
+- Chat: `memory/threads.py` keeps one shared thread (typed and spoken, redacted) in `data/chats/`; `main.start` attaches it to the event bus. the Chat page of the main window (`ui/glass.py`) shows it, with the conversation list. `actions/attach.py` answers questions about a dropped PDF, text or image. `scripts/chat_check.py`.
 - Quality and tiers: `brain.chat` uses `quality_system`, 12 turns from the thread and `QUALITY_TOKENS` when `QUALITY_MODE` is on (default); tool routing is unchanged.
   `brain.generate(messages, max_tokens, hard, on_delta, want_json)` returns `(text, tier)`: `strong` (`GROQ_STRONG_MODEL`, daily cap, rests a minute after 429), `fast`,
   `offline`; local commands emit tier `local`. `brain.is_hard` and `brain.clarify_hint` decide. `route_check` measures the chat budget with quality off.
@@ -281,9 +270,9 @@ the `@tool` decorator; modules with their own tools are imported at the bottom o
   Slash commands: /brief /email /tasks /status /stop. `python -m jarvis.telegram --unpair`. Doctor line `telegram`.
 - Planner: `timetable.py` (data/timetable.md, data/deadlines.md, `parse_date`, `parse_class`, `brief_lines`, `focus_hint`), `tasks.py` (data/tasks.md), `alerts.py`
   (data/alerts.jsonl, `add(source, message, quiet_for=)`, `describe(exc)`), tools in `actions/planner_tools.py`, direct phrases in `main.DIRECT`. `routines.run_one`, the runner loop and the
-  reminder, page watch and old digest loops write alerts; the dashboard top bar shows an ALERTS chip.
+  reminder, page watch and old digest loops write alerts; the Activity item of the main window shows the alert count.
 - Brief: `morning.gather` adds classes, deadlines, tasks, the study set and the alert count; one brain call (`MAX_PROMPT_TOKENS` 640 plus `OUT_TOKENS` 150), template fallback with
-  `timetable.focus_hint`. `routines.runner.push` shows it on the dashboard, `telegram.notify_once("briefing_pushed")` sends it once a day, `announce` speaks it.
+  `timetable.focus_hint`. `routines.runner.push` shows it in the main window, `telegram.notify_once("briefing_pushed")` sends it once a day, `announce` speaks it.
 - Email digest: `routines/maildigest.py` (`digest`, `rule_category`, `sort`; unclear ones go to one brain call with sender and subject only; instruction-like mail is withheld).
   `mail.fetch_recent` reads `SINCE` the day, read only, PEEK. The routine line `digest-time` uses `EMAIL_DIGEST_TIME` (18:00); `routines.seed_digest` adds it once to an older routines file.
 - Notes quiz: `actions/notes_quiz.py` (`quiz_from_notes`, `review_due`, `weak_note_topics`, Leitner `grade_card`, `daily_set`). The round lives in `study._session` with kind "notes"
@@ -303,9 +292,6 @@ the `@tool` decorator; modules with their own tools are imported at the bottom o
   a position such as "4th" is resolved against the sorted list and confirmed). `handoff.send` reads its line back.
 - UTF-8: every text file, `read_text`/`write_text`, `open` and text-mode subprocess call names `encoding="utf-8"`; streamed API replies set `r.encoding`; `main.utf8_streams()` runs at start.
 - Traces keep `route`, `tool` and `error` for a failure (`traces.fail(reason, tool=)`). `scripts/core_check.py` writes `data/core-check.json` (`stats.core_rate`).
-- Dashboard v3: `ui/dashboard/window.py` (icon rail, slim top bar with `pill`, QSplitter drawer, `backdrop` painted by the window), `theme.py` (`readable`, `contrast_pairs`, `backdrop`, `accent_text`, `surface`),
-  `themes.py` (Ice default, charcoal), `privacy.py` (`show`, reveal), `pages.py` (`Home` with the orb as a background layer and `chat`, `Activity`, `Code`), `chat.py` (cards, chips from the `tool` event, cursor).
-  Events: `sys`, `route`, `tool`, `alert`, `provider` go to Activity; `build` to the Code page; the chat thread only holds the conversation. Colour values live only in `themes.py`.
 - 3D models: `actions/modeler.py` (`make_model`, `revise_model`, `prepare_print`). The brain writes OpenSCAD through `brain.code`; `unsafe` refuses reads outside `models/`, shell calls and
   empty drawings; `compile_scad` runs the openscad CLI (60 s, 3 GB limit, `_run` is what the checks replace); `inspect` uses trimesh and numpy for size, `BED_SIZE`, watertight, wall estimate,
   loose pieces and overhangs. Files live in `models/<slug>/v<N>/` plus latest copies; a compile error is retried once with the first error line. A real-world fit word with no number
@@ -327,10 +313,6 @@ the `@tool` decorator; modules with their own tools are imported at the bottom o
 - WhatsApp: `messaging._prepare_message` refuses text with no letters or digits (empty, "?"); the confirmation quotes the exact text; text with non-ASCII characters is put
   on the clipboard and pasted (`platform.clipboard_write`, `send_paste`), never typed key by key, and refused when there is no clipboard tool. The spoken results say what was
   pressed and that delivery cannot be verified. `scripts/messaging_check.py` uses Hindi and Kannada.
-- Dashboard (daily chat, status): `threads.rollover()` starts a new chat when the current one has messages from an earlier day (called on the first message, at start and from
-  the window's slow tick). The System, Brains and Agents panels on Home are folded into the top pill (`Home.status_block`, hidden until the pill is clicked); status rows
-  pad labels so a value never touches its label (`pages.pad` in rich text).
-
 - Local-first brain (`BRAIN_MODE=local_first`, the default; `hybrid` keeps the old cloud-first order, `offline` or the older `BRAIN=offline` never calls the cloud): chat, simple questions and tool plans
   go to Ollama. The cloud, called "advanced", runs only when the sentence says "use advanced", "think hard" or "go deep" (`advanced.USER_WORDS`) or the work is heavy: `brain.code`
   (code and OpenSCAD), `ask(..., advanced=True)` (long document summaries, the research brief), the web agent plan, chat with debug or code-writing words, tool plans with several steps and
@@ -342,18 +324,6 @@ the `@tool` decorator; modules with their own tools are imported at the bottom o
   (sizes come from `note_models`, which reads Ollama's own parameter counts), `num_ctx` 2048 (4096 for a 3B model with room), `keep_alive` 5m, one request at a time (`_ollama_lock`), other
   loaded models are unloaded first. `brain.local_status()` and doctor show model, free memory and whether it fits. `scripts/local_first_check.py` covers every path with fake providers.
 
-- New window (phase 2): `jarvis/ui/quickbar.py` is the default window (see Quick-bar); `jarvis/ui/shell.py` is the globe screen, opened by `--full` or the Expand button. The shell builds a hidden classic `Dashboard` as its engine (events, tray,
-  quit, theme, the `Clock`) and re-parents its ten pages (all but Home) into `Destination`, which adds a Back and Home bar inside a scroll area. `shell.run` is `window.run(make=Shell)`.
-  `ui/design.py` has the tokens (colour, `SPACE`, `RADIUS`, `MOTION`), `contrast_pairs` (all at least 4.5, asserted), `readable` (lifts any user accent), the cached `backdrop` and `glass`,
-  and `budget(low, reduced)`: normal 30 fps, 300 particles, 1100 globe points; low power 15 fps, 80 particles, 420 points; reduced motion also stops drift, parallax and transitions.
-  Both flags live in `themes.DEFAULT_UI` (`low_power`, `reduced_motion`), set by `Dashboard.set_low_power` / `set_reduced_motion` (Settings page, palette) which call `on_power`.
-  `ui/status.py` (no Qt) turns real state into one of six states (`resolve_state`: error, offline, speaking, thinking, listening, idle) from `Snapshot`: the state file, `voice.SPEAKING`,
-  `events.hearing` (set by `Ears._begin`, cleared by `_reset`), a `Tracker` on the event bus (recent failure, last tier, activity) and `brain.provider_state` (read twice a second, never a ping).
-  `ui/globe.py` (`LOOKS` table, `Globe`, `StarField`), `ui/bubbles.py` (`World` spring physics with a projection pass that keeps pairs at `2 * rc` apart, `Bubble` widgets with the label inside the circle),
-  `ui/stage.py` (one widget, one paint per frame; scroll between globe and bubbles with `scroll_to`), `ui/bottom.py`, `ui/cmdk.py` (palette), `jarvis/features.py` (registry: sections, settings, every tool;
-  `search` is fuzzy; `available=False` with a `why` for what is not built or switched off). Actions: `globe`, `page`, `toggle`, `window`, `tool` (opens Chat with a starter phrase, never runs it), `unavailable`.
-  `scripts/shell_check.py` (offscreen) also saves `data/ui-previews/globe-<state>.png`, `globe-bubbles.png`, `globe-palette.png`, `globe-page-settings.png`. Keys: Ctrl+K, Esc, Alt+Left, Alt+Home, F11, Ctrl+., Ctrl+Q.
-
 - Local model (phase 2b): `brain/local.py` is the only code that talks to Ollama. `url()` is `OLLAMA_URL`, else `OLLAMA_HOST` (scheme and port added, 0.0.0.0 means 127.0.0.1), else localhost:11434;
   `local.http` has `trust_env=False`, so proxy variables are never used, and `request()` retries a refused connection on the other spelling (localhost / 127.0.0.1) and remembers it. `stream_chat` streams
   `/api/chat`; the timeout is the wait for the next chunk: `FIRST_COLD` 60 s for the first word when the model is not in `/api/ps`, `FIRST_WARM` 30 s when it is, `GAP_SECONDS` 15 s after that (env
@@ -364,34 +334,24 @@ the `@tool` decorator; modules with their own tools are imported at the bottom o
   runs at start (not in hybrid mode) and loads the model with keep_alive 5m when free RAM allows; `local.warming()` shows "LOCAL MODEL WARMING UP" in the classic pill and "local, warming up" in the new
   bottom panel. `python -m jarvis.doctor --ollama` makes the same call chat makes (`brain.chat_request` then `_try_ollama`). `scripts/fakes/fake_ollama.py` is a fake server on a real port;
   `scripts/ollama_check.py` covers every failure kind, the slow-first-word stream and the real Ollama when running.
-- Globe interaction (phase 2b): `Stage.tick` polls `QCursor.pos()` every frame (also mouse tracking on every widget, `Shell.track`); `engaged` eases to 1 while the pointer moves and back to 0 after `IDLE_SECONDS`
-  (3), which fades tilt, parallax, light, trail and repulsion and returns the globe to its slow spin. Effects: tilt, light spot (`Globe.aim`, `spot_point`, dots near it brighten), particles repelled
-  (`StarField.step`) and shocked by a click (`shock`), parallax, trail (`Budget.trail` points, 0.6 s), ripples on any click, click-and-drag spins the globe (`Globe.drag`, `release`, coasting `extra`);
-  a press that moves under 6 px is a click and opens the bubbles. `Budget` gained `tilt`, `trail`, `ripples`, `inertia`: reduced motion keeps only the light spot and plain dragging. Dots use
-  `Globe.dot_style` over six depth buckets. Bubbles: `World` anchors travel on two ellipses round the centre (`ORBIT_SPEED`, paused while a bubble is hovered or focused), sized by `_spacing`;
-  below r 50 the icon is dropped and the name centred.
-
-- Settings (phase 3): `ui/settings_hub.py` is the Settings destination (`Shell.hub`, registered as `dash.pages["Settings"]`): General (the older page, unchanged), Profile, Memory, Customization, Models and providers.
-  `Shell.run_feature` opens a section from the palette (`("page", "Settings", "<section>")`; `features.SETTINGS` lists each setting). Nothing on these pages reads or shows a key.
+- Settings: `ui/settings_hub.py` is the settings screen of the main window (`Glass.hub`; the Models and Settings menu items open it): General (options, microphone level, keys set or not, the doctor), Profile, Memory, Customization, Models and providers.
+  `Glass.run_feature` opens a section from the search (`("page", "Settings", "<section>")`; `features.SETTINGS` lists each setting). Nothing on these pages reads or shows a key.
 - Profile: `core/profile.py` saves full name, preferred name, nickname, preferences and personality in `settings.json` ("profile") and applies them to `config` with `config.set_names` (also at import, so a
   restart keeps them; an empty name returns to its `.env` value). `profile.prompt_lines()` (preferences and the personality sentence) is added to `chat_system`, `quality_system`, `cloud_system` and
-  `local.short_system`; `self_block` carries the names; the globe screen's greeting (`status.greeting`) uses the nickname. `profile.listeners` fire on save.
+  `local.short_system`; `self_block` carries the names; the main window's greeting (`status.greeting`) uses the nickname. `profile.listeners` fire on save.
 - Memory: `memory/controls.py` (`settings.json` "memory": `paused`, per-category switches; ordinary categories on, `people` and `health` off) is checked by `facts.add` and `memory.remember`;
   `facts.secret_refusal` (secrets, numbers, addresses) is never switchable. `memory/manager.py` is one view over `facts` (memory.jsonl), `memory.db` facts, people and episodes: `entries`, `search`, `get`, `update`,
   `delete`, `clear_all`, refs like `facts:<id>`. The Memory page: pause, category switches, filter, search, table, editor, delete selected, two-click Clear all. Chats are kept separately.
-- Look: `design.settings()` / `update()` / `apply()` hold the saved look (`ui2`: accent, background, globe density/size/glow, intensity, chat size and density); `design.ACCENT` is the chosen accent lifted
+- Look: `design.settings()` / `update()` / `apply()` hold the saved look (`ui2`: accent, background, chat size and density); `design.ACCENT` is the chosen accent lifted
   with `readable` until it reads at 4.5:1 on both the page and the panel colour of the chosen background (`BACKGROUNDS`, `THEMES`, `ACCENT_PRESETS`). `design.version` bumps on every change so caches
-  (`backdrop`, `glass`, bubble pixmaps, the cursor glow) rebuild; `design.listeners` run `Shell.on_look` (restyle, budget, repaint). Globe state colours come from the accent (`globe.look_for`).
-  `budget(low, reduced, intensity, density)`; `pages_qss` dresses tables, text boxes and check boxes. Voice speed is `voices.speed` / `set_speed` (settings.json `voice_speed`, else `VOICE_SPEED`).
+  (`glass`, `glass_surface`) rebuild; `design.listeners` run `Glass.on_look` (restyle, repaint). `pages_qss` dresses tables, text boxes and check boxes; `design.set_ui_flag` saves low power and reduced motion. Voice speed is `voices.speed` / `set_speed` (settings.json `voice_speed`, else `VOICE_SPEED`).
 - Models: `brain/registry.py` builds the Models page from real data: `describe(pid)` (configured, key set or not, last real call from `brain.HEALTH`, manual `probe`, role from `order()` for the mode, selected model,
   capabilities, usage from `data/usage.json` and `data/traces.jsonl`, errors). Extra providers: `EXTRA_PROVIDERS=name` with `NAME_URL`, `NAME_API_KEY`, `NAME_MODEL` (OpenAI-compatible; `brain._extra_call`, inserted
   before the local model by `brain._chain`). The model picked on the page is `config.chosen(provider)` (`settings.json` "models"), used by `brain.groq_model`, `brain.openrouter_models` and `pick_ollama_model`.
   `openrouter_models()` fetches the list when asked and caches it in `data/openrouter-models.json`. `scripts/settings_check.py` includes a scan that no key appears in any UI string, log, result or saved file.
 
-- CPU for the model: `local.Generation` wraps every local call (`brain._try_ollama`); `local.generating()` is true while one runs and `local.listeners` are told. `Dashboard.set_throttled` (both windows) makes the
-  clock low power and stamps `local.state["ui_throttled_at"]`; `design.budget(busy=True)` is 15 fps, no particles and `cursor=False`, which pauses tilt, light, trail, ripples, parallax, repulsion and dragging on the globe
-  (`Stage.engaged` drops to 0 at once). A user's own low power setting is left as it was. `local.log_turn` emits one `sys` Activity line per turn: prompt tokens (reported by Ollama, else estimated), time to the first
-  word (warm or cold), total time, "UI throttled yes/no"; a failed turn says "no answer after N s (kind)". The line avoids the words error, failed and stopped, so the globe does not turn red. `local.LAST["turn"]` keeps it for the doctor.
+- Local generation: `local.Generation` wraps every local call (`brain._try_ollama`); `local.generating()` is true while one runs. `local.log_turn` emits one `sys` Activity line per turn: prompt tokens (reported by Ollama, else
+  estimated), time to the first word (warm or cold), total time; a failed turn says "no answer after N s (kind)". The line avoids the words error, failed and stopped, so the status does not turn red. `local.LAST["turn"]` keeps it for the doctor.
 - Repeated errors: `threads.add(..., error=True)` (set by `threads.is_error_reply`: the current trace is failed, or the words say so) does not append an error reply identical to the last assistant message; that message gets
   `count` and listeners hear an `update` (the chat shows "(x3)"). A good answer in between ends the run. `scripts/throttle_check.py`.
 
@@ -431,15 +391,6 @@ the `@tool` decorator; modules with their own tools are imported at the bottom o
   and says so once. Short phrases (60 characters) are cached in the runtime dir. Counts in data/tts-usage.json (never text); Stats shows `tts_today`; Doctor `tts engine`. The key is read from .env and appears nowhere.
   `scripts/voice_pipeline_check.py` (fakes only; `scripts/voice_check.py` is the older voice lister).
 
-- Quick-bar: `ui/quickbar.py` (`QuickBar`, opened by `--quickbar` (the pill is the default now); `--full` runs `shell.run`, `--help` prints `core.main.HELP` and starts nothing). 480x150 normal window, no always-on-top; `Handle` drags with `startSystemMove`.
-  States come from `status.Snapshot` through `resolve` (idle mic off, waiting for wake word, listening to you, thinking, speaking, muted), each with its own shape and text. The mic button sets `paused` in the state file. Replies arrive on the event bus (`stream` sentence by
-  sentence via `speech.split`, `jarvis`, `tier` for the ADVANCED badge, `sys` error lines for the failure reason). `@` tags come from `features.MODES` / `modes()` (availability from the tool table) and `expand_mode` turns `@advanced` into "use advanced", so the advanced budget applies unchanged.
-  Expand and Settings build `shell.Shell` once (`Shell.on_leave` brings the bar back). `first_run_problem` gives one plain line when there is no key and no local model. `scripts/quickbar_check.py`.
-
-- UI v5 (phase 1): `python -m jarvis.main` opens `ui/pill.py` (edge pill: status, three usage rings from `advanced.percent` / `advanced.used`, gear, reply popover); the gear opens `ui/glass.py` (frameless translucent window,
-  menu Home / Chat / Notes / Models / 3D / Settings plus Activity and Stats, search over the menu and `features.search`, native Home/Chat page). Other items open the existing page in `shell.Shell`; 3D says it is coming. Closing the glass window returns to the pill,
-  closing the pill quits. `ui/shared.py` has the code shared with `quickbar.py` (`--quickbar`, kept for comparison); tokens `PILL_SIZE`, `GLASS_SIZE`, `GLASS_MENU`, `ring_colour`, `glass_surface` live in `design.py`. `scripts/pill_check.py`, `scripts/glass_check.py`.
-
 - Request deadline and streams (stage B): `brain.begin_turn` (from `main.handle`) starts one `REQUEST_DEADLINE` (45 s) per thread; `time_left` / `cap_timeout` cut every HTTP timeout, `_route_chain` skips a provider with code `DEADLINE` (-11)
   once it is spent, and `_groq_stream`, `local.stream_chat` and `hermes.ask` stop at it. A stream counts as finished only with `[DONE]`, a finish reason or the local `done` flag; otherwise the call is `PARTIAL` (-6) and the next provider runs.
   `brain.Feed` wraps `on_delta` so the end of a reply says only what was not streamed already; `_ctx.sink` hands it to `_try_ollama`, so a local reply streams. Every 429 goes through `_note_retry` (parses header and message, clamps to
@@ -458,4 +409,12 @@ the `@tool` decorator; modules with their own tools are imported at the bottom o
 - Persona presets: `core/presets.py` (JARVIS, FRIDAY, KAREN, E.D.I.T.H. plus the default) bind prompt wording (`persona.prompt`), the preferred installed voice (`presets.select`), a speed factor (`voices.length_scale`), the cloud voice tone
   (`tts.style`) and the short "thinking" line. Saved in settings.json "persona" (`preset`, `ack`). `core/thinking.py` (`Ack`, off by default) says that line when nothing has been streamed or spoken after 1.5 s. Checks: `barge_check`,
   `voice_timeout_check`, `preset_check`, `confirm_check`.
+
+- UI v5 (final): `python -m jarvis.main` opens `ui/pill.py` (the edge pill: status from `status.resolve`, three usage rings from `advanced`, gear, reply popover, tray icon; closing it quits Jarvis). The gear opens `ui/glass.py`, the only other window:
+  a frameless translucent panel with a menu (Home, Chat, Notes, Models, 3D, Media, Code, Web, Study and Jobs when switched on, Settings; Activity and Stats in the footer), search over the menu and `features.search`, and the conversation (Home and Chat). Every
+  other menu item is a page in `ui/pages/` (Notes, Models3D, Media, Code, Web, Study, Jobs, Activity, Stats, each built on first use, refreshed every 2 s while visible) or the settings screen `ui/settings_hub.py` (General, Profile, Memory, Customization,
+  Models and providers; "Models" opens its last section). `pages/common.py` has the small widgets, `Ctx` (the routing, activity and build records) and `ConfirmBar`. Closing the main window returns to the pill. `ui/app.py` starts Qt (one instance, lock file,
+  `JARVIS_EXIT_AFTER_MS` for the checks). `status.py` is the one state resolver (idle, waiting, listening, thinking, speaking, muted, error, offline); `shared.py` has the input box, the @ helpers and `ReplyState`. A hidden window is never touched:
+  events only update the model (`Glass.log`, `Ctx`), `showEvent` renders it, because updating hidden widgets made the accessibility bridge log "Received text event for invalid interface". `shared.announce` sets the accessible description of a visible widget.
+  The old globe screen, quick-bar and dashboard are gone, with their flags. Checks: `pill_check`, `glass_check`, `features_check`, `app_check`.
 

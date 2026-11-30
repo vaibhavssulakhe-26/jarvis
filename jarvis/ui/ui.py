@@ -1,4 +1,4 @@
-"""What the dashboard window needs from the app: start the voice loop, and shut everything down."""
+"""What the windows need from the app: start the voice loop, and shut everything down."""
 import threading
 import traceback
 

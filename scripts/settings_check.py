@@ -9,7 +9,6 @@ import sys
 import tempfile
 import threading
 import time
-from contextlib import redirect_stdout
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest import mock
@@ -49,7 +48,6 @@ import fake_ollama  # noqa: E402
 import psutil  # noqa: E402
 from PyQt6.QtCore import QCoreApplication  # noqa: E402
 from PyQt6.QtGui import QColor  # noqa: E402
-from PyQt6.QtTest import QTest  # noqa: E402
 from PyQt6.QtWidgets import QApplication  # noqa: E402
 
 from jarvis import features, traces  # noqa: E402
@@ -221,15 +219,15 @@ design.update(accent="not a colour")
 check("a bad colour is ignored", design.settings()["accent"] == "#1a1aff")
 
 # ============================================================ the window
-from jarvis.ui import shell  # noqa: E402
-sh = shell.Shell()
+from jarvis.ui import glass  # noqa: E402
+sh = glass.Glass(None, listen=False)
 sh.resize(1280, 800)
 sh.show()
 pump(0.4)
-stage, hub = sh.stage, sh.hub
-check("Settings is now the hub with five sections", sh.destination.pages["Settings"] is hub and list(hub.buttons) == ["general", "profile", "memory", "customize", "models"])
-sh.open_page("Settings")
+sh.select("Settings")
 pump(0.4)
+hub = sh.hub
+check("Settings is the hub with five sections", list(hub.buttons) == ["general", "profile", "memory", "customize", "models"])
 
 # -- profile page
 hub.show_section("profile")
@@ -242,9 +240,9 @@ pg.prefs.setPlainText("explain with examples")
 shown = []
 profile.listeners.append(shown.append)
 pg.save_btn.click()
-check("saving applies at once to config, prompts, greeting and the window", config.PET_NAME == "Chief" and "Chief" in brain.chat_system("hi") and "Chief" in stage.greeting_text()
+check("saving applies at once to config, prompts, greeting and the window", config.PET_NAME == "Chief" and "Chief" in brain.chat_system("hi") and "Chief" in glass.status.greeting()
       and "explain with examples" in brain.chat_system("hi") and shown and shown[-1]["nickname"] == "Chief")
-img = stage.grab().toImage()
+img = sh.grab().toImage()
 check("the window is repainted with the new greeting", not img.isNull())
 check("the saved file has it", json.loads(settings_file.read_text())["profile"]["full_name"] == "Ada Quill")
 importlib.reload(config)
@@ -295,46 +293,21 @@ cp.hex.setText("#1a1aff")
 cp.apply_hex.click()
 check("an accent picked on the page is lifted and applied live", design.settings()["accent"] == "#1a1aff" and design.contrast(design.ACCENT, design.BG) >= 4.5
       and design.ACCENT in sh.styleSheet() and "lightened" in cp.accent_note.text(), cp.accent_note.text())
-check("the window chrome and the pages follow the accent", design.ACCENT in sh.destination.styleSheet() or design.ACCENT in sh.styleSheet())
-from jarvis.ui import globe  # noqa: E402
-check("the globe state colours follow the accent", globe.look_for("idle").tint.lower() == design.ACCENT.lower() and globe.look_for("error").tint == design.ERROR)
+check("the window chrome and the pages follow the accent", design.ACCENT in sh.styleSheet())
 check("the bubble and glass caches are dropped on a change", design.version[0] > 1)
 cp.accent_note.setText("")
 cp.hex.setText("blue")
 cp.apply_hex.click()
 check("a bad colour on the page is explained", "Use a colour" in cp.accent_note.text())
-a_before = design.backdrop(100, 100).toImage().pixelColor(50, 50).name()
+a_before = design.glass_surface(100, 100).toImage().pixelColor(50, 50).name()
 cp.background.setCurrentIndex(cp.background.findData("plum"))
-a_after = design.backdrop(100, 100).toImage().pixelColor(50, 50).name()
+a_after = design.glass_surface(100, 100).toImage().pixelColor(50, 50).name()
 check("the background changes live and is saved", a_before != a_after and design.settings()["background"] == "plum" and design.BG == design.BACKGROUNDS["plum"]["bg"])
 cp.theme.setCurrentIndex(cp.theme.findData("ocean"))
-check("a theme sets accent, background and the classic pages' theme", design.settings()["accent"] == "#4cc2ff" and design.settings()["background"] == "ocean" and sh.dash.theme.name == "cyan")
-r0 = stage.globe.n
-cp.globe["density"].setCurrentIndex(cp.globe["density"].findData("dense"))
-check("globe density changes the number of dots", stage.globe.n > r0 and stage.budget.points == stage.globe.n)
-cp.globe["density"].setCurrentIndex(cp.globe["density"].findData("sparse"))
-check("and sparse reduces it", stage.globe.n < r0)
-cp.globe["density"].setCurrentIndex(cp.globe["density"].findData("normal"))
-stage.scroll_to("globe", instant=True)
-stage.cursor_override = (10, 10)
-for size in ("small", "large"):
-    cp.globe["size"].setCurrentIndex(cp.globe["size"].findData(size))
-    sh.stack.setCurrentWidget(stage)
-    stage.repaint()
-    cp_size = stage.globe_rect.width()
-    globals()["size_" + size] = cp_size
-sh.open_page("Settings")
-check("globe size changes the globe", size_small < size_large, f"{size_small} {size_large}")
-cp.globe["size"].setCurrentIndex(cp.globe["size"].findData("normal"))
-cp.intensity.setValue(0)
-check("animation intensity 0 stops the particles and the trail", stage.budget.particles == 0 and stage.stars.count == 0 and stage.budget.trail == 0)
-cp.intensity.setValue(50)
-check("50 halves them", stage.budget.particles == 150 and stage.stars.count == 150)
-cp.intensity.setValue(100)
-check("100 is the full effect", stage.budget.particles == 300 and design.settings()["intensity"] == 100)
+check("a theme sets accent and background", design.settings()["accent"] == "#4cc2ff" and design.settings()["background"] == "ocean")
 cp.chat_size.setCurrentIndex(cp.chat_size.findData(14))
 cp.chat_density.setCurrentIndex(cp.chat_density.findData("compact"))
-check("chat appearance reaches the chat page's style", "14pt" in sh.destination.styleSheet() and "padding: 6px" in sh.destination.styleSheet())
+check("chat appearance reaches the chat page's style", "14pt" in sh.styleSheet() and "padding: 6px" in sh.styleSheet())
 check("and is saved", design.settings()["chat"] == {"size": 14, "density": "compact"})
 cp.personality.setCurrentIndex(cp.personality.findData("formal"))
 check("the personality picked on the page is saved and used", profile.load()["personality"] == "formal" and "formal" in brain.chat_system("hello").lower())
@@ -518,19 +491,19 @@ check("Load OpenRouter models fills the picker with the real list", until(lambda
 # ============================================================ palette
 check("Accent colour is now available, About JARVIS is not", features.search("accent colour")[0].available and not features.search("about jarvis")[0].available)
 for q, section in (("memory manager", "memory"), ("nickname", "profile"), ("models and providers", "models"), ("chat appearance", "customize"), ("api keys", "models"),
-                   ("pause remembering", "memory"), ("assistant personality", "customize"), ("openrouter model", "models"), ("animation intensity", "customize")):
+                   ("pause remembering", "memory"), ("assistant personality", "customize"), ("openrouter model", "models")):
     f = features.search(q)[0]
     check(f"search '{q}' goes to Settings, {section}", f.action == ("page", "Settings", section) and f.available, str(f.action))
 for q, section in (("memory manager", "memory"), ("nickname", "profile"), ("models and providers", "models")):
-    sh.go_globe()
-    pump(0.4)
+    sh.select("Home")
+    pump(0.2)
     sh.run_feature(features.search(q)[0])
-    pump(0.5)
+    pump(0.3)
     check(f"Enter on '{q}' opens that Settings section", sh.where == "Settings" and hub.current == section, f"{sh.where} {hub.current}")
-check("the older settings still open from the palette", (sh.run_feature(features.search("general settings")[0]), pump(0.3), hub.current)[2] == "general")
+check("general settings open from the search", (sh.run_feature(features.search("general settings")[0]), pump(0.3), hub.current)[2] == "general")
 
 # ============================================================ no key anywhere
-texts = hub.strings() + [stage.greeting_text(), sh.bottom.state_label.text(), sh.bottom.brain.text(), sh.bottom.connection.text()]
+texts = hub.strings() + [sh.hello.text(), sh.status.text(), sh.strip.text()]
 for sec in ("general", "profile", "memory", "customize", "models"):
     hub.show_section(sec)
     pump(0.1)
@@ -544,9 +517,7 @@ for name, secret in SECRETS.items():
     check(f"{name} appears in no UI string, log, result or saved file", secret not in blob and secret[:12] not in blob)
 previews = root / "data" / "ui-previews"
 previews.mkdir(parents=True, exist_ok=True)
-sh.go_globe()
-pump(0.3)
-sh.open_page("Settings")
+sh.select("Settings")
 pump(0.3)
 for sec in ("profile", "memory", "customize", "models"):
     hub.show_section(sec)
@@ -554,9 +525,8 @@ for sec in ("profile", "memory", "customize", "models"):
     check(f"preview saved for settings {sec}", sh.grab().toImage().save(str(previews / f"settings-{sec}.png")))
 check("no exception reached the Qt event loop", not problems, "".join(problems)[-500:])
 
-sh.tray = None
-with mock.patch("jarvis.ui.ui.mpvctl.stop", lambda: None), mock.patch("jarvis.ui.ui.browser.shutdown", lambda: None), mock.patch("jarvis.ui.ui.brain.finish", lambda: None):
-    sh.quit_all(exit_process=False)
+sh.quitting = True
+sh.close()
 fake.stop()
 srv2.shutdown()
 sys.exit(1 if bad else 0)

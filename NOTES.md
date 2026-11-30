@@ -410,3 +410,14 @@ See "How to test phases 22 to 28" in README.md.
 - The pill restores its last position only on X11; on Wayland the window system places it. The reply popover is positioned beside the pill on X11 only.
 - Notes, Models, Settings, Activity and Stats open the existing page of the globe screen (built on first use). 3D has no page yet and says so.
 - Needs a real screen: pill size and look, drag, ring readability, glass look, gear and close behaviour, mic toggle.
+
+## UI v5, stage D (the move)
+### Built
+- Every old page now lives in the main window: `ui/pages/` (Notes with the graph, 3D, Media, Code, Web, Study, Jobs, Activity, Stats), `ui/settings_hub.py` (General rebuilt, Profile, Memory, Customization, Models), the conversation list and file drops in the chat, the confirm bar, STOP and Talk.
+- One state resolver (`status.resolve`, eight states) for the pill and the window; `design.py` lost the globe and animation budget and gained the low power and reduced motion switches and the window size.
+- The "Received text event for invalid interface" log came from updating widgets of a window that was hidden (the main window while it was closed, the pill while the window was open, the popover before it was shown). Hidden windows are now left alone and brought up to date when shown; `glass_check` has a spy for it.
+### Removed
+- `ui/shell.py`, `quickbar.py`, `stage.py`, `bubbles.py`, `globe.py`, `bottom.py`, `cmdk.py`, `ui/dashboard/` (window, pages, chat, widgets, theme, themes, icons), `dashboard_check`, `shell_check`, `quickbar_check`, the `--full` and `--quickbar` flags, the classic hue themes, the orb and waveform, markdown bubbles and copy buttons in chat.
+### Open
+- `local.log_turn` still prints "UI throttled no" and `local-turns.json` keeps a `throttled` field: harmless leftovers of the animation throttle.
+

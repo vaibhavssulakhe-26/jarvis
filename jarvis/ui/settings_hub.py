@@ -1,55 +1,23 @@
-"""The Settings screen of the new window: General (the older page, unchanged), Profile, Memory, Customization, and Models and providers. Everything shown
+"""The Settings screen of the main window: General, Profile, Memory, Customization, and Models and providers. Everything shown
 comes from the real stores; nothing here ever reads or shows an API key."""
 import threading
 import time
+from html import escape
 
 from PyQt6.QtCore import QObject, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QColor
-from PyQt6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QFrame, QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit, QPushButton, QScrollArea, QSlider,
+from PyQt6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QFrame, QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit, QProgressBar, QPushButton, QScrollArea, QSlider,
                              QStackedWidget, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
 from ..brain import registry
-from ..core import config, lang, persona, presets, profile
+from ..core import config, lang, persona, presets, profile, state
 from ..memory import controls, manager
 from ..voice import tts, voices
-from . import design
+from . import design, privacy
+from .pages.common import card, label, pad, row, title
 
 SECTIONS = (("general", "General"), ("profile", "Profile"), ("memory", "Memory"), ("customize", "Customization"), ("models", "Models and providers"))
 CARD_REFRESH_S = 4
-
-
-def label(text="", dim=False, size=13, wrap=True):
-    lab = QLabel(text)
-    lab.setWordWrap(wrap)
-    lab.setFont(design.font(size))
-    if dim:
-        lab.setObjectName("dim")
-    lab.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-    return lab
-
-
-def title(text):
-    lab = QLabel(text)
-    lab.setFont(design.font(18))
-    return lab
-
-
-def card():
-    frame = QFrame()
-    frame.setObjectName("card")
-    frame.setStyleSheet(f"QFrame#card {{ background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.10); border-radius: {design.RADIUS['m']}px; }}")
-    box = QVBoxLayout(frame)
-    box.setContentsMargins(design.SPACE["m"], design.SPACE["m"], design.SPACE["m"], design.SPACE["m"])
-    box.setSpacing(design.SPACE["s"])
-    return frame, box
-
-
-def row(*widgets, stretch=None):
-    r = QHBoxLayout()
-    r.setSpacing(design.SPACE["s"])
-    for i, w in enumerate(widgets):
-        r.addWidget(w, 1 if (stretch == i) else 0)
-    return r
 
 
 class Section(QWidget):
@@ -285,9 +253,8 @@ class MemoryPage(Section):
 class CustomizePage(Section):
     changed = pyqtSignal()
 
-    def __init__(self, dash):
+    def __init__(self):
         super().__init__()
-        self.dash = dash
         self.root.addWidget(title("Customization"))
         self.root.addWidget(label("Everything here applies live and is kept across restarts. Accent colours that would be hard to read are lightened to keep a 4.5:1 contrast.", dim=True))
         s = design.settings()
@@ -325,24 +292,6 @@ class CustomizePage(Section):
             self.background.addItem(spec["label"], key)
         self.background.currentIndexChanged.connect(lambda: design.update(background=self.background.currentData()))
         b.addLayout(row(label("Background", dim=True, size=12), self.background, stretch=1))
-        self.root.addWidget(f)
-
-        f, b = card()
-        b.addWidget(label("Globe and motion", dim=True, size=12))
-        self.globe = {}
-        for key, name in (("density", "Dots"), ("size", "Size"), ("glow", "Glow")):
-            combo = QComboBox()
-            combo.setAccessibleName("Globe " + name.lower())
-            for opt in design.GLOBE_OPTIONS[key]:
-                combo.addItem(opt.capitalize(), opt)
-            combo.currentIndexChanged.connect(lambda _=0, k=key, c=combo: design.update(globe={k: c.currentData()}))
-            self.globe[key] = combo
-            b.addLayout(row(label(name, dim=True, size=12), combo, stretch=1))
-        self.intensity = QSlider(Qt.Orientation.Horizontal)
-        self.intensity.setRange(0, 100)
-        self.intensity.setAccessibleName("Animation intensity")
-        self.intensity.valueChanged.connect(lambda v: design.update(intensity=v))
-        b.addLayout(row(label("Animation intensity", dim=True, size=12), self.intensity, stretch=1))
         self.root.addWidget(f)
 
         f, b = card()
@@ -445,14 +394,11 @@ class CustomizePage(Section):
     def load(self):
         """Put the saved values into the controls without triggering a save."""
         s = design.settings()
-        widgets = [self.theme, self.background, self.intensity, self.chat_size, self.chat_density, self.personality, self.voice, self.speed, self.humour, self.persona_cloud, self.preset, self.ack,
-                   self.engine, self.gemini_voice, self.cloud_voice] + list(self.globe.values())
+        widgets = [self.theme, self.background, self.chat_size, self.chat_density, self.personality, self.voice, self.speed, self.humour, self.persona_cloud, self.preset, self.ack,
+                   self.engine, self.gemini_voice, self.cloud_voice]
         for w in widgets:
             w.blockSignals(True)
         self.background.setCurrentIndex(max(0, self.background.findData(s["background"])))
-        for key, combo in self.globe.items():
-            combo.setCurrentIndex(max(0, combo.findData(s["globe"][key])))
-        self.intensity.setValue(int(s["intensity"]))
         self.chat_size.setCurrentIndex(max(0, self.chat_size.findData(s["chat"]["size"])))
         self.chat_density.setCurrentIndex(max(0, self.chat_density.findData(s["chat"]["density"])))
         self.personality.setCurrentIndex(max(0, self.personality.findData(profile.load()["personality"])))
@@ -490,7 +436,6 @@ class CustomizePage(Section):
             self.accent_note.setText("Use a colour like #4cc2ff.")
             return
         design.update(accent=text)
-        self.dash.set_hue(max(0, QColor(design.ACCENT).hueF()) * 360)
         self.show_accent()
 
     def on_reply(self):
@@ -501,7 +446,6 @@ class CustomizePage(Section):
         key = self.theme.currentData()
         if key:
             design.apply_theme(key)
-            self.dash.set_theme(design.THEMES[key]["classic"])
             self.load()
 
     def on_voice(self):
@@ -652,12 +596,113 @@ class ModelsPage(Section):
 
 
 # ---------------------------------------------------------------- the hub
+# ---------------------------------------------------------------- general
+KEYS = ("GROQ_API_KEY", "OPENROUTER_API_KEY", "GMAIL_APP_PASSWORD", "GROQ_VISION_MODEL")
+
+
+class GeneralPage(Section):
+    """Options (low power, reduced motion, mute, crowd mode), which keys are set (never their values), the microphone level and the doctor."""
+
+    def __init__(self):
+        super().__init__()
+        from ..voice import listen
+        self.root.addWidget(title("General"))
+        f, b = card()
+        b.addWidget(label("Options", dim=True, size=12))
+        self.low = QCheckBox("Low power mode (fewer frames, slower polling)")
+        self.low.toggled.connect(lambda on: design.set_ui_flag("low_power", on))
+        self.reduced = QCheckBox("Reduced motion (no drift, parallax or transitions)")
+        self.reduced.toggled.connect(lambda on: design.set_ui_flag("reduced_motion", on))
+        self.mute = QCheckBox("Mute Jarvis's voice")
+        self.mute.toggled.connect(lambda on: state.update(muted=bool(on)))
+        self.crowd = QCheckBox("Crowd mode (wake word for every command, no follow-up window)")
+        self.crowd.toggled.connect(listen.set_crowd)
+        self.reveal = QCheckBox("Show phone numbers and email addresses (masked on screen otherwise)")
+        self.reveal.toggled.connect(privacy.set_reveal)
+        self.boxes = (self.low, self.reduced, self.mute, self.crowd, self.reveal)
+        for w in self.boxes:
+            b.addWidget(w)
+        self.root.addWidget(f)
+
+        f, b = card()
+        b.addWidget(label("Microphone", dim=True, size=12))
+        self.level = QProgressBar()
+        self.level.setRange(0, 100)
+        self.level.setTextVisible(False)
+        self.level.setAccessibleName("Microphone level")
+        self.mic_note = label("", dim=True, size=12)
+        b.addWidget(self.level)
+        b.addWidget(self.mic_note)
+        self.root.addWidget(f)
+
+        f, b = card()
+        b.addWidget(label("Keys (set or not set, never shown)", dim=True, size=12))
+        self.keys = label("")
+        b.addWidget(self.keys)
+        self.root.addWidget(f)
+
+        f, b = card()
+        b.addWidget(label("Doctor", dim=True, size=12))
+        self.doctor_text = label("Press the button to check the microphone, wake word, keys, offline model, tools, voice and memory.")
+        self.doctor_text.setTextFormat(Qt.TextFormat.RichText)
+        self.doctor_btn = QPushButton("Run diagnostics")
+        self.doctor_btn.clicked.connect(self.run_doctor)
+        b.addWidget(self.doctor_btn)
+        b.addWidget(self.doctor_text)
+        self.root.addWidget(f)
+        self._doctor = {"results": None, "running": False}
+        self.root.addStretch(1)
+
+    def run_doctor(self):
+        """The checks can take a few seconds (microphone, Ollama), so they run off the window thread and the next refresh shows them."""
+        if self._doctor["running"]:
+            return
+        from .. import doctor
+        self._doctor["running"] = True
+        self.doctor_btn.setEnabled(False)
+        self.doctor_text.setText("checking ...")
+
+        def go():
+            try:
+                self._doctor["results"] = doctor.run()
+            finally:
+                self._doctor["running"] = False
+        threading.Thread(target=go, daemon=True).start()
+
+    def doctor_html(self):
+        colours = {"pass": design.OK, "warn": design.WARN, "fail": design.ERROR}
+        rows = []
+        for r in self._doctor["results"]:
+            fix = f' <span style="color:{design.DIM}">{escape(r["fix"])}</span>' if r["fix"] and r["status"] != "pass" else ""
+            rows.append(f'<span style="color:{colours[r["status"]]}">{pad(r["status"].upper(), 7)}</span>{escape(r["name"])}: {escape(r["detail"])}{fix}')
+        return "<br>".join(rows)
+
+    def refresh(self):
+        from ..actions import events
+        from ..voice import listen
+        for box, value in zip(self.boxes, (design.low_power(), design.reduced_motion(), state.get("muted"), listen.crowd(), privacy.state["reveal"])):
+            box.blockSignals(True)
+            box.setChecked(bool(value))
+            box.blockSignals(False)
+        self.level.setValue(int(min(1.0, events.level * 6) * 100))
+        floor, thr = events.mic.get("floor", 0.0), events.mic.get("thr", 0.0)
+        self.mic_note.setText(f"Background {floor:.3f}, speech threshold {thr:.3f}" if floor else "Level shows while the microphone is listening.")
+        if self._doctor["results"] is not None and not self._doctor["running"]:
+            self.doctor_text.setText(self.doctor_html())
+            self.doctor_btn.setEnabled(True)
+        from .. import telegram
+        lines = [f"{k}: {'set' if config.get(k) else 'not set'}" for k in KEYS]
+        code = telegram.pairing_code()
+        lines.append("telegram: " + telegram.status() + (f", pairing code {code}" if code else ""))
+        self.keys.setText("\n".join(lines))
+
+
 class SettingsHub(QWidget):
     """The Settings destination: a short list of sections on the left, the chosen one on the right."""
 
-    def __init__(self, ctx, dash, general):
+    def __init__(self, ctx):
         super().__init__()
-        self.ctx, self.dash = ctx, dash
+        self.ctx = ctx
         self.pages = {}
         box = QHBoxLayout(self)
         box.setContentsMargins(0, 0, 0, 0)
@@ -682,7 +727,8 @@ class SettingsHub(QWidget):
         box.addWidget(self.stack, 1)
         self.profile = ProfilePage()
         self.memory = MemoryPage()
-        self.customize = CustomizePage(dash)
+        self.customize = CustomizePage()
+        general = GeneralPage()
         self.models = ModelsPage()
         for key, page in (("general", general), ("profile", self.profile), ("memory", self.memory), ("customize", self.customize), ("models", self.models)):
             if key != "general":

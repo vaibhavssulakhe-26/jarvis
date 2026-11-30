@@ -1,13 +1,13 @@
 # Jarvis architecture
 
-Personal voice assistant for Fedora KDE Wayland. One Python package (`jarvis/`), a PyQt6 dashboard, and a local-first brain.
+Personal voice assistant for Fedora KDE Wayland. One Python package (`jarvis/`), a PyQt6 edge pill and main window, and a local-first brain.
 Numbers below were measured on the repo as of the v4 audit (phase 1).
 
 ## Entry points
 
 | Command | What it starts |
 |---|---|
-| `python -m jarvis.main` | `core/main.py:main`: edge pill plus the voice loop (`--full` globe, `--quickbar` older bar, `--text` typed, `--no-ui` headless) |
+| `python -m jarvis.main` | `core/main.py:main`: edge pill plus the voice loop (`--text` typed, `--no-ui` headless) |
 | `python -m jarvis.scheduling.daemon` | reminders only, used by `systemd/jarvis-reminders.service` |
 | `python -m jarvis.routines run\|list\|now` | routines, used by `systemd/jarvis-routines.*` |
 | `python -m jarvis.doctor`, `.bench`, `.setup`, `.telegram`, `.ui.palette`, `.voice.dictate` | tools |
@@ -18,7 +18,7 @@ Dependencies point downward. A layer may import the ones below it; the exception
 
 | Layer | Package | Lines | Role |
 |---|---|---|---|
-| UI | `ui/dashboard/`, `ui/palette.py`, `ui/ui.py` | 2900 | Qt pages, theme, chat view. `ui/ui.py` only starts the voice loop and shuts everything down |
+| UI | `ui/pill.py`, `ui/glass.py`, `ui/pages/`, `ui/settings_hub.py`, `ui/status.py`, `ui/design.py` | 3100 | The edge pill, the main window and its pages, the one state resolver and the design tokens. `ui/app.py` starts Qt, `ui/ui.py` starts the voice loop and shuts everything down. |
 | Logic | `core/main.py`, `brain/agent.py`, `actions/` | 9100 | Routing of a sentence, the tool registry and the 166 tools |
 | Voice | `voice/` | 1700 | Wake word, VAD, listening gate, speech to text, Piper, barge-in, dictation |
 | Providers | `brain/brain.py`, `brain/advanced.py` | 1500 | Groq, OpenRouter, Ollama, tiers, budget, local-first policy |
@@ -93,10 +93,9 @@ Verified by import graph, `vulture`, `ruff --select F`, and a word search over c
 
 ## UI v5
 
-`python -m jarvis.main` opens the edge pill (`ui/pill.py`): a 64 x 288 frameless bar with the status (`shared.resolve` over `status.Snapshot`), three
-usage rings (`pill.ring_data`, read from `brain/advanced.py`: advanced calls left, Groq and OpenRouter daily caps; amber at 80 percent, red at 100,
-"no cap" when none is set) and a gear. The gear opens the glass window (`ui/glass.py`) and hides the pill; closing the glass window shows the pill
-again, and closing the pill quits Jarvis (`Pill.quit_all`). The glass window has a collapsible menu column (360 px, 72 px collapsed), search over the
-menu and `features.search`, and a native Home/Chat page (history, streamed reply, ADVANCED badge, failure line, @ modes from `features.modes()`).
-Notes, Models, Settings, Activity and Stats open the matching page of the globe screen (`shell.Shell`, created on first use, `on_leave` returns to the
-glass window). `ui/shared.py` holds what the pill, glass window and old quick-bar share. `--full` opens the globe, `--quickbar` the older bar.
+`python -m jarvis.main` opens the edge pill (`ui/pill.py`): a 64 x 288 frameless bar with the status (`status.resolve`, the one state resolver for every window), three usage rings (`pill.ring_data`, read from `brain/advanced.py`: advanced calls
+left, Groq and OpenRouter daily caps; amber at 80 percent, red at 100, "no cap" when none is set), a gear, a reply popover and a tray icon. The gear opens the main window (`ui/glass.py`) and hides the pill; closing the main window shows the pill again,
+and closing the pill quits Jarvis (`Pill.quit_all`). The main window has a collapsible menu column (360 px, 72 px collapsed), search over the menu and `features.search`, and the conversation (Home and Chat: history, the streamed reply, the ADVANCED
+badge, the failure line, @ modes from `features.modes()`, dropped files, saved conversations, Talk and STOP). Every other menu item is a page built on first use: `ui/pages/` (Notes, 3D, Media, Code, Web, Study, Jobs, Activity, Stats) or the settings
+screen `ui/settings_hub.py`. A hidden window is never touched; events only update the model (`Glass.log`, `pages.common.Ctx`), and `showEvent` brings the widgets up to date. `ui/shared.py` holds the input box, the @ helpers and `ReplyState`.
+The older globe screen, quick-bar and dashboard were removed in stage D.
