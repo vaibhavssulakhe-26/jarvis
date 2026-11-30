@@ -46,7 +46,7 @@ _ask = {"token": None, "result": False, "event": threading.Event()}
 
 def max_steps():
     try:
-        return max(1, int(config.get("AGENT_MAX_STEPS", "12")))
+        return config.safe_int("AGENT_MAX_STEPS", 12, 1, 100)
     except ValueError:
         return 12
 

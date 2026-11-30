@@ -15,9 +15,9 @@ from ..core import config, lang, persona, profile
 
 DEFAULT_URL = "http://localhost:11434"
 CONNECT_SECONDS = 3
-FIRST_COLD = int(config.get("OLLAMA_FIRST_COLD", "60") or 60)
-FIRST_WARM = int(config.get("OLLAMA_FIRST_WARM", "30") or 30)
-GAP_SECONDS = int(config.get("OLLAMA_GAP", "15") or 15)
+FIRST_COLD = config.safe_int("OLLAMA_FIRST_COLD", 60, 5, 600)
+FIRST_WARM = config.safe_int("OLLAMA_FIRST_WARM", 30, 5, 600)
+GAP_SECONDS = config.safe_int("OLLAMA_GAP", 15, 3, 300)
 KEEP_ALIVE = "5m"
 CHAT_TOKENS = 200
 DRAFT_TOKENS = 500
@@ -205,10 +205,12 @@ def abort(response):
         pass
 
 
-def stream_chat(body, model, warm, on_delta=None):
+def stream_chat(body, model, warm, on_delta=None, deadline=None):
     """POST /api/chat with stream on. The timeout is the wait for the next chunk: FIRST_COLD or FIRST_WARM seconds for the first one, GAP_SECONDS
     after that, so a long answer is never cut off while it is still arriving. Returns (text, meta) or raises LocalError."""
     first_wait = FIRST_WARM if warm else FIRST_COLD
+    if deadline is not None:
+        first_wait = max(1.0, min(first_wait, deadline - time.monotonic()))
     q = queue.Queue()
     box = {}
     base = url()
@@ -230,9 +232,15 @@ def stream_chat(body, model, warm, on_delta=None):
     started = time.time()
     threading.Thread(target=worker, daemon=True).start()
     parts, meta, first_at = [], {}, None
+    finished = False
     while True:
+        wait = GAP_SECONDS if first_at is not None else first_wait
+        if deadline is not None:
+            wait = min(wait, deadline - time.monotonic())
         try:
-            item = q.get(timeout=GAP_SECONDS if first_at is not None else first_wait)
+            if wait <= 0:
+                raise queue.Empty
+            item = q.get(timeout=wait)
         except queue.Empty:
             abort(box.get("r"))
             raise timeout_error(model, time.time() - started, warm, first_at is not None)
@@ -258,7 +266,10 @@ def stream_chat(body, model, warm, on_delta=None):
                 on_delta(piece)
         if data.get("done"):
             meta = {k: data.get(k) for k in ("prompt_eval_count", "eval_count", "load_duration")}
+            finished = True
             break
+    if parts and not finished:
+        raise LocalError("dropped", "the reply ended before the model said it was done", model=model, url=base + "/api/chat", seconds=time.time() - started)
     meta.update(first_token=first_at or 0.0, seconds=time.time() - started, warm=warm, url=base, model=model)
     return "".join(parts), meta
 

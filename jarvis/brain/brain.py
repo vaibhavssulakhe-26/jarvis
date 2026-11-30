@@ -13,6 +13,7 @@ from datetime import datetime
 import requests
 
 from ..core import config, jsonfile, lang, persona, profile
+from ..core.http import ThreadSession
 from ..memory import facts, memory, threads
 from . import advanced as advanced_mod
 from . import hermes as hermes_mod
@@ -26,7 +27,7 @@ OPENROUTER_MODELS = [m.strip() for m in config.get(
     "OPENROUTER_MODEL", "google/gemma-4-26b-a4b-it:free,nvidia/nemotron-3.5-lightning:free").split(",") if m.strip()]
 OPENROUTER_BUDGET = 30
 ASK_TOKENS = 300
-BUSY_SECONDS = max(5, int(config.get("JARVIS_BUSY_SECONDS", "15") or 15))
+BUSY_SECONDS = config.safe_int("JARVIS_BUSY_SECONDS", 15, 5, 3600)
 CACHE_SIZE = 30
 CACHE_TTL = 300
 PLAN_TOKENS = 500
@@ -41,7 +42,7 @@ MEMORY_CHARS = 400
 _WRITE_WORDS = re.compile(r"\b(?:draft|write|compose|essay|letter|e-?mail|poem|story|paragraph|speech|summary)\b", re.I)
 _CODE_WORDS = re.compile(r"\b(?:(?:write|create|build|make|generate)\b.*\b(?:code|script|program|function|website|html|app|file)"
                         r"|explain\b.*\b(?:code|error|traceback|function))", re.I)
-_http = requests.Session()
+_http = ThreadSession()
 _history = []
 private_turn = [False]
 TURNS = 4
@@ -50,8 +51,8 @@ HISTORY_CHARS = 200
 DRAFT_TOKENS = 900
 STRONG_MODEL = config.get("GROQ_STRONG_MODEL", "openai/gpt-oss-120b")
 STRONG_DAILY = 40
-QUALITY_TURNS = int(config.get("CHAT_HISTORY_TURNS", "4") or 4)
-CHAT_MESSAGE_CHARS = int(config.get("HISTORY_MESSAGE_CHARS", "400") or 400)
+QUALITY_TURNS = config.safe_int("CHAT_HISTORY_TURNS", 4, 1, 50)
+CHAT_MESSAGE_CHARS = config.safe_int("HISTORY_MESSAGE_CHARS", 400, 50, 5000)
 QUALITY_TOKENS = 450
 HARD_TOKENS = 800
 QUALITY_SENTENCES = 3
@@ -61,12 +62,14 @@ _ollama_lock = threading.Lock()
 RECENT = []
 LAST_ACTION = [None]
 _busy = {}
+_skipped = {}      # provider -> (code, time) when a request skipped it because the deadline was spent
+_ctx = threading.local()
 _cache = OrderedDict()
 _ollama_said = [0.0]
 _offline_until = [0.0]
 LIMITED = {"count": 0}
 LATENCY = {}
-OFFLINE_SECONDS = max(5, int(config.get("JARVIS_OFFLINE_SECONDS", "15") or 15))
+OFFLINE_SECONDS = config.safe_int("JARVIS_OFFLINE_SECONDS", 15, 5, 3600)
 FAILED = {}        # provider -> (HTTP status or 0 or -1, time) of its last failure; cleared by an answer
 RETRY = {}         # provider -> seconds the last 429 said to wait
 _outage = {"said": False}
@@ -74,7 +77,6 @@ HEALTH = {}        # provider -> {"ok", "code", "at"}: the result of its last re
 _turn = {"said": False, "failure": ""}
 LAST_PROVIDER = [None]
 _spent = {}
-_turn_tokens = [0]
 NOTES = ""
 NOTES_AT = 0.0
 
@@ -119,12 +121,20 @@ TOOL_RULES = (
 
 def _limit(name):
     try:
-        return int(config.get(name, "0") or 0)
+        return config.safe_int(name, 0, 0)
     except ValueError:
         return 0
 
 
-TPM = {"groq": _limit("GROQ_TPM") or 8000, "openrouter": _limit("OPENROUTER_TPM"), "hermes": _limit("HERMES_TPM") or 4000}
+# tokens a provider may be sent in one minute; every cloud provider has a default so none is unlimited by accident (ollama is local and has none)
+TPM = {"groq": _limit("GROQ_TPM") or 8000, "openrouter": _limit("OPENROUTER_TPM") or 20000, "hermes": _limit("HERMES_TPM") or 4000}
+EXTRA_TPM = 20000
+
+
+def tpm(name):
+    if name in TPM:
+        return TPM[name]
+    return 0 if name == "ollama" else _limit(f"{name.upper()}_TPM") or EXTRA_TPM
 
 
 def estimate(messages):
@@ -151,14 +161,15 @@ def _used(name):
 def _room(name, tokens):
     if advanced_mod.capped(name):
         return False
-    limit = TPM.get(name, 0)
+    limit = tpm(name)
     return not limit or _used(name) + tokens <= limit
 
 
-def _sent(name, messages, max_tokens):
-    """Log the size of an outgoing request (a count, never the text) and charge it to the provider's minute."""
-    tokens = estimate(messages)
-    _turn_tokens[0] += tokens
+def _sent(name, messages, max_tokens, extra_tokens=0):
+    """Log the size of an outgoing request (a count, never the text) and charge it to the provider's minute. `extra_tokens` is what the
+    request carries besides the messages (tool schemas); it counts for the minute, the turn and the trace alike."""
+    tokens = estimate(messages) + extra_tokens
+    _ctx.tokens = getattr(_ctx, "tokens", 0) + tokens
     _spent.setdefault(name, deque()).append((time.time(), tokens + max_tokens))
     print(f"  [{name} ~{tokens} tokens]")
     from .. import traces
@@ -169,8 +180,70 @@ def _sent(name, messages, max_tokens):
 
 def take_tokens():
     """Estimated tokens sent since the last call, for the [brain] line."""
-    n, _turn_tokens[0] = _turn_tokens[0], 0
+    n, _ctx.tokens = getattr(_ctx, "tokens", 0), 0
     return n
+
+
+def reset_tokens():
+    _ctx.tokens = 0
+
+
+# ---------- one deadline per request ----------
+REQUEST_DEADLINE = config.safe_int("REQUEST_DEADLINE", 45, 10, 300)
+MAX_RETRY_WAIT = config.safe_int("MAX_RETRY_WAIT", 300, 5, 3600)
+PARTIAL, DEADLINE, NO_ROOM = -6, -11, -12
+_STALE = 600
+
+
+def start_deadline(seconds=None):
+    """Start the wall-clock budget of one request on this thread. Every provider call and stream loop below checks it."""
+    _ctx.deadline = time.monotonic() + (seconds or REQUEST_DEADLINE)
+
+
+def clear_deadline():
+    _ctx.deadline = None
+
+
+def deadline():
+    """The monotonic time this request must be finished by, or None (background work has no deadline, and an old one is ignored)."""
+    d = getattr(_ctx, "deadline", None)
+    return d if d is not None and time.monotonic() - d < _STALE else None
+
+
+def time_left():
+    d = deadline()
+    return float("inf") if d is None else d - time.monotonic()
+
+
+def cap_timeout(seconds):
+    """A network timeout of at most `seconds`, cut to what is left of the request (never below one second)."""
+    left = time_left()
+    return seconds if left == float("inf") else max(1.0, min(seconds, left))
+
+
+class Feed:
+    """Wraps on_delta so the end of a reply can say only what was not already streamed (a stream that broke off is not repeated)."""
+
+    def __init__(self, fn):
+        self.fn = fn
+        self.text = ""
+
+    def __call__(self, piece):
+        self.text += piece
+        if self.fn:
+            self.fn(piece)
+
+    def finish(self, text):
+        if not self.fn or not text:
+            return
+        if not self.text:
+            self.fn(text)
+        elif text.startswith(self.text):
+            if text[len(self.text):]:
+                self.fn(text[len(self.text):])
+        else:
+            self.fn(" " + text)
+        self.text = text
 
 
 MODE_LINE = {"offline": ("You are in offline mode.", "offline, the cloud brains are switched off."),
@@ -231,6 +304,8 @@ def _record(name, ok, code=200, why=""):
     HEALTH[name] = {"ok": ok, "code": code, "at": time.time(), "why": why}
     if ok:
         FAILED.pop(name, None)
+        RETRY.pop(name, None)
+        _skipped.pop(name, None)
     else:
         FAILED[name] = (code, time.time())
 
@@ -238,10 +313,13 @@ def _record(name, ok, code=200, why=""):
 def begin_turn(text=""):
     """A new spoken request: at most one failure message may be said for it. The text decides whether the user asked for advanced."""
     _turn.update(said=False, failure="")
+    _ctx.tokens = 0
+    start_deadline()
     advanced_mod.begin(text)
 
 
 def end_turn():
+    clear_deadline()
     advanced_mod.end()
 
 
@@ -266,19 +344,19 @@ def _groq(messages, use_json=True, model=None, max_tokens=ASK_TOKENS, effort="lo
         body["response_format"] = {"type": "json_object"}
     if model.startswith("openai/gpt-oss"):
         body["reasoning_effort"] = effort
+    stop = _gate("groq", messages, max_tokens)
+    if stop:
+        return None, stop
     _sent("groq", messages, max_tokens)
     who = _health_name(model)
     try:
-        r = _http.post(GROQ_URL, headers={"Authorization": "Bearer " + key}, json=body, timeout=25)
+        r = _http.post(GROQ_URL, headers={"Authorization": "Bearer " + key}, json=body, timeout=cap_timeout(25))
     except requests.RequestException as e:
         print(f"  (cloud brain unavailable: {type(e).__name__})")
         _record(who, False, -1)
         return None, -1
     if r.status_code >= 400:
-        try:
-            msg = str(r.json().get("error", {}).get("message", ""))[:200]
-        except ValueError:
-            msg = ""
+        msg = _error_message(r)
         print(f"  (cloud brain unavailable: HTTP {r.status_code} {msg})")
         _note_retry("groq", r, msg)
         _record(who, False, r.status_code)
@@ -292,19 +370,50 @@ def _groq(messages, use_json=True, model=None, max_tokens=ASK_TOKENS, effort="lo
     return text, 200
 
 
+def _error_message(r):
+    """The provider's own error text from a failed response (never raises)."""
+    try:
+        return str(r.json().get("error", {}).get("message", ""))[:200]
+    except Exception:
+        try:
+            return str(r.text)[:200]
+        except Exception:
+            return ""
+
+
 def _note_retry(name, r, msg=""):
-    """Remember how long a 429 says to wait (the Retry-After header, or 'try again in 5m 20s' in the message)."""
+    """Remember how long a 429 says to wait (the Retry-After header, or 'try again in 5m 20s' in the message), clamped to MAX_RETRY_WAIT.
+    Any older value for this provider is dropped first, so a stale wait is never reused."""
+    RETRY.pop(name, None)
     if r.status_code != 429:
         return
     wait = None
     try:
         wait = float(r.headers.get("retry-after"))
-    except (TypeError, ValueError):
-        m = re.search(r"try again in (?:(\d+)h)?(?:(\d+)m)?(?:([\d.]+)s)?", msg or "")
+    except (TypeError, ValueError, AttributeError):
+        m = re.search(r"try again in (?:(\d+)h)?(?:(\d+)m)?(?:([\d.]+)s)?", msg or _error_message(r))
         if m and any(m.groups()):
             wait = int(m.group(1) or 0) * 3600 + int(m.group(2) or 0) * 60 + float(m.group(3) or 0)
     if wait:
-        RETRY[name] = min(wait, 24 * 3600)
+        RETRY[name] = min(wait, MAX_RETRY_WAIT)
+
+
+def _mark_busy(key, retry_key=None, default=None):
+    """The one place a 429 puts a provider to rest: for the wait it asked for (clamped), else `default` (BUSY_SECONDS). Clears the stored wait."""
+    wait = RETRY.pop(retry_key or key, None)
+    _busy[key] = time.time() + min(wait or default or BUSY_SECONDS, MAX_RETRY_WAIT)
+    LIMITED["count"] += 1
+
+
+def _gate(name, messages, max_tokens, extra=0):
+    """0 when a request may go out now, else the code that says why not: the deadline is spent, or the provider's minute has no room."""
+    if time_left() <= 0:
+        _skipped[name] = (DEADLINE, time.time())
+        return DEADLINE
+    if not _room(name, estimate(messages) + max_tokens + extra):
+        _skipped[name] = (NO_ROOM, time.time())
+        return NO_ROOM
+    return 0
 
 
 def _try_groq(messages, max_tokens, want_json):
@@ -319,7 +428,10 @@ def _try_openrouter(messages, max_tokens, want_json, models=None):
     key = config.get("OPENROUTER_API_KEY")
     if not key or config.offline() or advanced_mod.capped("openrouter"):
         return None, 0
-    text, code = _openrouter_models(messages, max_tokens, want_json, models, time.time() + OPENROUTER_BUDGET)
+    stop = _gate("openrouter", messages, max_tokens)
+    if stop:
+        return None, stop
+    text, code = _openrouter_models(messages, max_tokens, want_json, models, time.time() + min(OPENROUTER_BUDGET, time_left()))
     if text:
         _record("openrouter", True)
     elif code:
@@ -341,7 +453,7 @@ def _openrouter_models(messages, max_tokens, want_json, models, deadline):
             code = r.status_code
             if code >= 400:
                 print(f"  (second cloud brain {model} unavailable: HTTP {code})")
-                _note_retry("openrouter", r)
+                _note_retry("openrouter", r, _error_message(r))
                 if code == 429:
                     break
                 continue
@@ -541,7 +653,8 @@ def _try_ollama(messages, max_tokens, want_json):
             local.state.update(warming=True, since=time.time(), model=model)
         with local.Generation() as gen:
             try:
-                text, meta = local.stream_chat(body, model, warm)
+                sink = None if want_json else getattr(_ctx, "sink", None)
+                text, meta = local.stream_chat(body, model, warm, on_delta=sink, deadline=deadline())
             except local.LocalError as e:
                 code = _fail_local(e)
                 local.log_turn(estimate(messages), gen, err=e)
@@ -562,11 +675,15 @@ def _extra_call(pid):
         if not (key and url and model) or config.offline():
             return None, 0
         body = {"model": model, "messages": messages, "temperature": 0.2, "max_tokens": max_tokens}
+        stop = _gate(pid, messages, max_tokens)
+        if stop:
+            return None, stop
         _sent(pid, messages, max_tokens)
         try:
-            r = _http.post(url.rstrip("/") + "/chat/completions", headers={"Authorization": "Bearer " + key}, json=body, timeout=25)
+            r = _http.post(url.rstrip("/") + "/chat/completions", headers={"Authorization": "Bearer " + key}, json=body, timeout=cap_timeout(25))
             if r.status_code >= 400:
                 print(f"  ({pid} unavailable: HTTP {r.status_code})")
+                _note_retry(pid, r, _error_message(r))
                 _record(pid, False, r.status_code)
                 return None, r.status_code
             text = str(r.json()["choices"][0]["message"]["content"] or "")
@@ -584,8 +701,11 @@ def _try_hermes(messages, max_tokens, want_json):
     if not hermes_mod.enabled() or not hermes_mod.available():
         return None, 0
     messages = hermes_mod.bound(messages)
+    stop = _gate("hermes", messages, max_tokens)
+    if stop:
+        return None, stop
     _sent("hermes", messages, max_tokens)
-    text = hermes_mod.ask(messages, max_tokens, want_json)
+    text = hermes_mod.ask(messages, max_tokens, want_json, deadline=deadline())
     if text and (not want_json or _extract_json(text) is not None):
         _record("hermes", True, 200)
         return text, 200
@@ -647,7 +767,7 @@ def _cap_warn(name):
 LABELS = {"groq": "Groq", "openrouter": "OpenRouter", "hermes": "Hermes (this agent)", "ollama": "The local model"}
 
 
-CAUSES = {-4: "has too little free memory to load", -5: "timed out waiting for the first word", -6: "stopped answering mid-reply", -7: "does not have that model installed",
+CAUSES = {DEADLINE: "was skipped because this request ran out of time", NO_ROOM: "is out of tokens for this minute", -4: "has too little free memory to load", -5: "timed out waiting for the first word", -6: "stopped answering mid-reply", -7: "does not have that model installed",
           -8: "ran out of memory loading the model", -9: "dropped the connection", -10: "returned an error", -1: "could not be reached", -2: "sent a reply I could not read", 401: "refused the key", 403: "refused the key", 400: "rejected the request (HTTP 400)"}
 
 
@@ -668,16 +788,48 @@ def _unusable(name, now):
         return "has no key set"
     if advanced_mod.capped(name):
         return "has reached its daily cap, so it rests until tomorrow"
+    limit = tpm(name)
+    if limit and _used(name) >= limit:
+        return f"is out of tokens for this minute ({_used(name):,} of {limit:,} sent)"
+    skipped = _skipped.get(name)
+    if skipped and now - skipped[1] < (60 if skipped[0] == NO_ROOM else 120):
+        return CAUSES[skipped[0]]
     if _busy.get(name, 0) > now:
         left = int(_busy[name] - now) + 1
         return "is rate limited or out of quota" + (f", resets in about {left} seconds" if left < 120 else f", resets in about {left // 60} minutes")
     return ""
 
 
+def _health(name):
+    """The last real call made with the provider's main model. Its other models (groq-strong, groq-vision) are tracked apart so a failure of
+    one of them never marks the main model down; `_siblings` reports them next to it."""
+    return HEALTH.get(name)
+
+
+def _siblings(name):
+    """A short note about the provider's other models whose last call failed, or ''."""
+    notes = [f"the {k.split('-', 1)[1]} model {h.get('why') or _cause(h['code'])}" for k, h in sorted(HEALTH.items()) if k.startswith(name + "-") and not h["ok"]]
+    return "; ".join(notes)
+
+
+def _configured(name):
+    if name == "ollama":
+        return True
+    if name == "hermes":
+        return hermes_mod.enabled() and hermes_mod.available()
+    return bool(config.get(name.upper() + "_API_KEY"))
+
+
+def cloud_names():
+    """The providers in front of the local model, in the order they are tried: Groq, OpenRouter, Hermes and the extra ones from .env."""
+    from . import registry
+    return ["groq", "openrouter", "hermes"] + list(registry.extra_names())
+
+
 def why_down(name, now=None):
     """A short cause for a provider that cannot be used or whose last real call failed, or '' when its last call worked or it has not been called."""
     now = now or time.time()
-    h = HEALTH.get(name)
+    h = _health(name)
     return _unusable(name, now) or ((h.get("why") or _cause(h["code"])) if h and not h["ok"] else "")
 
 
@@ -693,21 +845,23 @@ def _ago(seconds):
 def provider_state(name, now=None):
     """(level, text) for one provider from its last real call: ok, bad, or idle when nothing has been asked of it yet. No network call."""
     now = now or time.time()
-    h = HEALTH.get(name)
+    h = _health(name)
     down = _unusable(name, now)
     if down:
         return "bad", down
     if name == "ollama" and local.warming():
         return "idle", "the local model is warming up"
+    note = _siblings(name)
+    note = f" (but {note})" if note else ""
     if h is None:
-        return "idle", "not called yet this session"
+        return "idle", "not called yet this session" + note
     if h["ok"]:
-        return "ok", f"last call worked {_ago(now - h['at'])}"
-    return "bad", f"last call failed, it {h.get('why') or _cause(h['code'])}, {_ago(now - h['at'])}"
+        return "ok", f"last call worked {_ago(now - h['at'])}" + note
+    return "bad", f"last call failed, it {h.get('why') or _cause(h['code'])}, {_ago(now - h['at'])}" + note
 
 
 def _failure_causes(names=("groq", "openrouter")):
-    return [f"{LABELS[n]} {why_down(n)}" for n in names if (n == "ollama" or config.get(n.upper() + "_API_KEY")) and why_down(n)]
+    return [f"{LABELS.get(n, n.title())} {why_down(n)}" for n in names if _configured(n) and why_down(n)]
 
 
 def _go_offline(codes=None):
@@ -715,7 +869,7 @@ def _go_offline(codes=None):
     if any(c == 429 for c in (codes or {}).values()):
         _offline_until[0] = time.time() + OFFLINE_SECONDS
     _ollama_said[0] = time.time()
-    causes = _failure_causes()
+    causes = _failure_causes(tuple(cloud_names()))
     _turn["failure"] = ("The cloud brains are down: " + "; ".join(causes) + ".") if causes else ""
 
 
@@ -724,7 +878,7 @@ def outage_line():
     if _turn["said"]:
         return ""
     local = config.brain_mode() == "local_first"
-    causes = _failure_causes(("ollama",) if local else ("groq", "openrouter", "ollama"))
+    causes = _failure_causes(("ollama",) if local else tuple(cloud_names()) + ("ollama",))
     first = not _outage.get("no_brain")
     _outage["no_brain"] = True
     _turn["said"] = True
@@ -774,50 +928,78 @@ def _tier(name, text):
 
 
 def _groq_stream(messages, model, max_tokens, on_delta, effort="low"):
-    """One streamed Groq call. on_delta(text) gets each piece. Returns (full text or None, HTTP status)."""
+    """One streamed Groq call. on_delta(text) gets each piece. Returns (text, HTTP status). The reply counts as complete only when the stream says so
+    ([DONE] or a finish reason); a stream that ends early, breaks or outlives the request deadline returns what arrived with code PARTIAL (or
+    DEADLINE when nothing did), so the caller can fall through to the next provider."""
     key = config.get("GROQ_API_KEY")
     if not key or config.offline() or advanced_mod.capped("groq"):
         return None, 0
     body = {"model": model, "messages": messages, "temperature": 0.3, "max_tokens": max_tokens, "stream": True}
     if model.startswith("openai/gpt-oss"):
         body["reasoning_effort"] = effort
+    stop = _gate("groq", messages, max_tokens)
+    if stop:
+        return None, stop
     _sent("groq", messages, max_tokens)
-    parts = []
+    parts, finished, late = [], False, False
     who = _health_name(model)
     try:
-        with _http.post(GROQ_URL, headers={"Authorization": "Bearer " + key}, json=body, timeout=(10, 30), stream=True) as r:
+        with _http.post(GROQ_URL, headers={"Authorization": "Bearer " + key}, json=body, timeout=(cap_timeout(10), cap_timeout(30)), stream=True) as r:
             if r.status_code >= 400:
-                print(f"  (cloud brain unavailable: HTTP {r.status_code})")
-                _note_retry("groq", r)
+                msg = _error_message(r)
+                print(f"  (cloud brain unavailable: HTTP {r.status_code} {msg})")
+                _note_retry("groq", r, msg)
                 _record(who, False, r.status_code)
                 return None, r.status_code
             r.encoding = "utf-8"
             for raw in r.iter_lines(decode_unicode=True):
+                if time_left() <= 0:
+                    late = True
+                    break
                 if not raw or not raw.startswith("data:"):
                     continue
                 chunk = raw[5:].strip()
                 if chunk == "[DONE]":
+                    finished = True
                     break
                 try:
-                    delta = json.loads(chunk)["choices"][0]["delta"].get("content") or ""
+                    choice = json.loads(chunk)["choices"][0]
+                    delta = choice["delta"].get("content") or ""
                 except (ValueError, KeyError, IndexError, TypeError):
                     continue
                 if delta:
                     parts.append(delta)
                     on_delta(delta)
+                if choice.get("finish_reason"):
+                    finished = True
     except requests.RequestException as e:
         print(f"  (cloud stream ended early: {type(e).__name__})")
-        _record(who, bool(parts), 200 if parts else -1)
-        return ("".join(parts) or None), (200 if parts else -1)
     text = "".join(parts)
-    _record(who, bool(text), 200 if text else -2)
-    return (text or None), 200
+    if finished and text:
+        _record(who, True)
+        return text, 200
+    if finished:
+        _record(who, False, -2)
+        return None, -2
+    code = DEADLINE if late and not text else PARTIAL if text else -1
+    print("  (cloud stream " + ("ran past the request deadline" if late else "ended before it finished") + (", keeping nothing" if not text else "") + ")")
+    _record(who, False, code)
+    return (text or None), code
 
 
 def generate(messages, max_tokens, hard=False, on_delta=None, want_json=False, advanced=False, cloud=None):
     """Returns (text or None, tier name); on_delta gets text as it arrives. In local_first mode the local model answers ("local model") unless the
     request is advanced (the user asked, or it is heavy): then the cloud tiers run on the trimmed `cloud` messages and the answer is tier
     "advanced"; if the cloud cannot answer, one honest sentence is said and the local model answers ("offline")."""
+    feed = Feed(on_delta) if on_delta and not want_json else None
+    _ctx.sink = feed
+    try:
+        return _generate(messages, max_tokens, hard, feed, want_json, advanced, cloud)
+    finally:
+        _ctx.sink = None
+
+
+def _generate(messages, max_tokens, hard, on_delta, want_json, advanced, cloud):
     if config.brain_mode() != "local_first":
         return _generate_tiers(messages, max_tokens, hard, on_delta, want_json)
     wants = (advanced or advanced_mod.forced()) and not advanced_mod.ambient(messages)
@@ -836,7 +1018,7 @@ def generate(messages, max_tokens, hard=False, on_delta=None, want_json=False, a
         text, name = _rescue(messages, max_tokens, want_json, cloud, tried=wants)
         rescued = bool(text)
     if text and on_delta and not want_json:
-        on_delta(text)
+        on_delta.finish(text)
     if rescued:
         return text, "advanced"
     return (text, "offline" if wants else "local model") if text else (None, None)
@@ -858,18 +1040,17 @@ def _generate_tiers(messages, max_tokens, hard=False, on_delta=None, want_json=F
         else:
             text, code = _groq(messages, use_json=want_json, model=STRONG_MODEL, max_tokens=max_tokens, effort="medium")
         if code == 429:
-            _busy["strong"] = time.time() + BUSY_SECONDS
+            _mark_busy("strong", "groq")
             print("  (the larger model is rate limited, using the fast one)")
-        if text and text.strip():
+        if text and text.strip() and code == 200:
             log_usage("groq-strong", messages, text)
             return _tier("strong", text.strip())
     if on_delta and not want_json and _busy.get("groq", 0) <= time.time() and _room("groq", estimate(messages) + max_tokens) \
             and not _offline_until[0] > time.time():
         text, code = _groq_stream(messages, groq_model(), max_tokens, on_delta)
         if code == 429:
-            _busy["groq"] = time.time() + BUSY_SECONDS
-            LIMITED["count"] += 1
-        if text and text.strip():
+            _mark_busy("groq")
+        if text and text.strip() and code == 200:
             log_usage("groq", messages, text)
             from ..actions import events
             events.emit("provider", "groq")
@@ -878,10 +1059,10 @@ def _generate_tiers(messages, max_tokens, hard=False, on_delta=None, want_json=F
     else:
         streamed_failed = False
     text, name = _cloud_route(messages, max_tokens, want_json, cloud_only, **({"skip": ("groq",)} if streamed_failed else {}))
-    if text and name == "ollama" and not want_json:
+    if text and name == "ollama" and not want_json and not getattr(on_delta, "text", ""):
         text = "(offline) " + text
     if text and on_delta and not want_json:
-        on_delta(text)
+        on_delta.finish(text) if hasattr(on_delta, "finish") else on_delta(text)
     return (text, "offline" if name == "ollama" else "fast") if text else (None, None)
 
 
@@ -972,8 +1153,17 @@ def _route_chain(messages, max_tokens=PLAN_TOKENS, want_json=True, local=False, 
                 codes[name] = 429
                 failed.append(name)
             continue
+        if time_left() <= 0:
+            codes[name] = DEADLINE
+            _skipped[name] = (DEADLINE, time.time())
+            failed.append(name)
+            print(f"  ({name} skipped: the request deadline is spent)")
+            continue
         if not _room(name, estimate(messages) + max_tokens):
             print(f"  ({name} has no room left " + ("today" if advanced_mod.capped(name) else "in its minute") + ", trying the next brain)")
+            codes[name] = NO_ROOM
+            _skipped[name] = (NO_ROOM, time.time())
+            failed.append(name)
             continue
         started = time.time()
         text, code = call(messages, max_tokens, want_json)
@@ -985,8 +1175,7 @@ def _route_chain(messages, max_tokens=PLAN_TOKENS, want_json=True, local=False, 
         elif code:
             failed.append(name)
         if code == 429:
-            _busy[name] = time.time() + RETRY.pop(name, BUSY_SECONDS)
-            LIMITED["count"] += 1
+            _mark_busy(name)
         if text and text.strip() and (not want_json or _extract_json(text) is not None):
             print(f"  [answered by {name}]")
             LAST_PROVIDER[0] = name
@@ -1058,12 +1247,13 @@ def _code_local_first(messages, max_tokens):
 def _code_cloud(messages, max_tokens, cloud_only=False):
     model = config.get("CODE_MODEL")
     if model and _busy.get("code", 0) <= time.time():
-        if config.get("CODE_PROVIDER", "openrouter").lower() == "groq":
+        provider = "groq" if config.get("CODE_PROVIDER", "openrouter").lower() == "groq" else "openrouter"
+        if provider == "groq":
             text, status = _groq(messages, use_json=False, model=model, max_tokens=max_tokens)
         else:
             text, status = _try_openrouter(messages, max_tokens, False, models=[model])
         if status == 429:
-            _busy["code"] = time.time() + BUSY_SECONDS
+            _mark_busy("code", provider)
         if text and text.strip():
             return text.strip()
     return _cloud_route(messages, max_tokens, False, cloud_only)[0] or ""
@@ -1138,7 +1328,7 @@ def chat(text, on_delta=None):
     Returns a plan, or None."""
     RECENT.append(text)
     del RECENT[:-3]
-    _turn_tokens[0] = 0
+    reset_tokens()
     private_turn[0] = False
     messages, history, limit = chat_request(text)
     hard = is_hard(text)
@@ -1166,7 +1356,7 @@ def ollama_reachable():
 
 def provider_status():
     """{provider: short state} from the last real call to each, with no network call."""
-    return {name: provider_state(name)[1] for name in ("groq", "openrouter", "ollama")}
+    return {name: provider_state(name)[1] for name in ("groq", "openrouter", "ollama") + tuple(n for n in cloud_names()[2:] if _configured(n))}
 
 
 def self_block():
@@ -1213,19 +1403,19 @@ def _groq_tools(messages, specs, max_tokens):
     body = {"model": groq_model(), "messages": clean, "tools": specs, "tool_choice": "auto", "temperature": 0.2, "max_tokens": max_tokens}
     if groq_model().startswith("openai/gpt-oss"):
         body["reasoning_effort"] = "low"
-    _sent("groq", clean, max_tokens + 150 * len(specs))
+    stop = _gate("groq", clean, max_tokens, extra=150 * len(specs))
+    if stop:
+        return None, stop
+    _sent("groq", clean, max_tokens, extra_tokens=150 * len(specs))
     try:
-        r = _http.post(GROQ_URL, headers={"Authorization": "Bearer " + key}, json=body, timeout=25)
+        r = _http.post(GROQ_URL, headers={"Authorization": "Bearer " + key}, json=body, timeout=cap_timeout(25))
         r.encoding = "utf-8"
     except requests.RequestException as e:
         print(f"  (cloud brain unavailable: {type(e).__name__})")
         _record("groq", False, -1)
         return None, -1
     if r.status_code >= 400:
-        try:
-            msg = str(r.json().get("error", {}).get("message", ""))[:200]
-        except ValueError:
-            msg = ""
+        msg = _error_message(r)
         print(f"  (cloud brain unavailable: HTTP {r.status_code} {msg})")
         _note_retry("groq", r, msg)
         _record("groq", False, r.status_code)
@@ -1297,8 +1487,7 @@ def _tool_turn_cloud(messages, specs, max_tokens, cloud_only=False):
     if specs and _busy.get("groq", 0) <= time.time() and _offline_until[0] <= time.time() and _room("groq", estimate(messages) + max_tokens + 150 * len(specs)):
         msg, code = _groq_tools(messages, specs, max_tokens)
         if code == 429:
-            _busy["groq"] = time.time() + RETRY.pop("groq", BUSY_SECONDS)
-            LIMITED["count"] += 1
+            _mark_busy("groq")
         if msg is not None:
             calls = []
             for c in msg.get("tool_calls") or []:
@@ -1397,7 +1586,7 @@ def look(prompt, jpeg):
         return None
     url = "data:image/jpeg;base64," + base64.b64encode(jpeg).decode()
     content = [{"type": "text", "text": prompt}, {"type": "image_url", "image_url": {"url": url}}]
-    text, _ = _groq([{"role": "user", "content": content}], use_json=False, model=VISION_MODEL, max_tokens=PLAN_TOKENS)
+    text, _ = _groq([{"role": "user", "content": content}], use_json=False, model=VISION_MODEL, max_tokens=PLAN_TOKENS)  # _groq checks the minute's room
     if local and text:
         advanced_done([{"role": "user", "content": prompt}], text)
     return _extract_json(text)

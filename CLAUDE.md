@@ -439,3 +439,12 @@ the `@tool` decorator; modules with their own tools are imported at the bottom o
 - UI v5 (phase 1): `python -m jarvis.main` opens `ui/pill.py` (edge pill: status, three usage rings from `advanced.percent` / `advanced.used`, gear, reply popover); the gear opens `ui/glass.py` (frameless translucent window,
   menu Home / Chat / Notes / Models / 3D / Settings plus Activity and Stats, search over the menu and `features.search`, native Home/Chat page). Other items open the existing page in `shell.Shell`; 3D says it is coming. Closing the glass window returns to the pill,
   closing the pill quits. `ui/shared.py` has the code shared with `quickbar.py` (`--quickbar`, kept for comparison); tokens `PILL_SIZE`, `GLASS_SIZE`, `GLASS_MENU`, `ring_colour`, `glass_surface` live in `design.py`. `scripts/pill_check.py`, `scripts/glass_check.py`.
+
+- Request deadline and streams (stage B): `brain.begin_turn` (from `main.handle`) starts one `REQUEST_DEADLINE` (45 s) per thread; `time_left` / `cap_timeout` cut every HTTP timeout, `_route_chain` skips a provider with code `DEADLINE` (-11)
+  once it is spent, and `_groq_stream`, `local.stream_chat` and `hermes.ask` stop at it. A stream counts as finished only with `[DONE]`, a finish reason or the local `done` flag; otherwise the call is `PARTIAL` (-6) and the next provider runs.
+  `brain.Feed` wraps `on_delta` so the end of a reply says only what was not streamed already; `_ctx.sink` hands it to `_try_ollama`, so a local reply streams. Every 429 goes through `_note_retry` (parses header and message, clamps to
+  `MAX_RETRY_WAIT`) and `_mark_busy`; `_record(ok)` clears stale waits. `_gate` (deadline plus the minute's room, code `NO_ROOM` -12) guards every direct Groq, OpenRouter, extra and Hermes call, so code and vision calls respect `tpm(name)`
+  (defaults for every cloud provider). `_sent(..., extra_tokens=)` counts tool schemas for the minute, the turn and the trace; the turn counter is per thread. `_siblings` names a failing groq-strong or groq-vision model next to Groq's status
+  without marking it down. `core/http.py` (`ThreadSession`) gives each thread its own requests session in `brain` and `stt`. `config.safe_int(name, default, lo, hi)` reads every numeric setting; `config.NUMERIC` and the doctor line
+  `numeric settings` name malformed ones. `scripts/stream_check.py` (fake streams) covers all of this.
+

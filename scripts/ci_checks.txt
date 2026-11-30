@@ -66,3 +66,4 @@ pill_check linux
 glass_check linux
 secrets_check
 hermes_check
+stream_check

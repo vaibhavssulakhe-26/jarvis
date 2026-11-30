@@ -180,6 +180,14 @@ def check_env_file():
     return item(".env permissions", PASS, "mode 600")
 
 
+def check_numbers():
+    """Numeric settings in .env that are not numbers; they are ignored in favour of their defaults."""
+    bad = config.bad_numbers()
+    if bad:
+        return item("numeric settings", WARN, "not a number: " + ", ".join(bad), "Fix the value in .env; the default is used meanwhile")
+    return item("numeric settings", PASS, "all valid")
+
+
 def check_venv():
     expected = (config.ROOT / ".venv").resolve()
     active = Path(sys.prefix).resolve()
@@ -257,6 +265,7 @@ def run(level=None, skip_mic=False):
         check_ram,
         check_venv,
         check_env_file,
+        check_numbers,
     ):
         try:
             results.append(make())

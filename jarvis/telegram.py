@@ -293,7 +293,7 @@ def process(msg):
     times = _s["times"]
     while times and now - times[0] > 60:
         times.popleft()
-    limit = max(1, int(config.get("TELEGRAM_RATE", "20") or 20))
+    limit = config.safe_int("TELEGRAM_RATE", 20, 1, 1000)
     if len(times) >= limit:
         if now - _s["warned"] > 60:
             _s["warned"] = now
@@ -377,7 +377,7 @@ def loop():
             if not skipped:
                 skip_backlog()
                 skipped = True
-            poll_once(int(config.get("TELEGRAM_POLL", "25") or 25))
+            poll_once(config.safe_int("TELEGRAM_POLL", 25, 1, 50))
             delay = 2
         except Down as e:
             if str(e) == "token refused":

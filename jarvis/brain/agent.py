@@ -17,7 +17,7 @@ from . import advanced, brain
 MAX_ROUNDS = 3
 MAX_CALLS = 3
 TOP_TOOLS = 6
-AGENT_TURNS = int(config.get("AGENT_HISTORY_TURNS", "6") or 6)
+AGENT_TURNS = config.safe_int("AGENT_HISTORY_TURNS", 6, 1, 50)
 TOOL_RESULT_CHARS = 1200
 DATA_TOOLS = {"read_text_file"}          # their result is raw text the model has to read, so one more step is allowed
 SYSTEM = ("You are {name}, a voice assistant on the user's Linux laptop. Replies are spoken: short, plain, no markdown. "
@@ -115,7 +115,7 @@ def turn(text, names=None):
     names = pick(text) if names is None else names
     brain.RECENT.append(text)
     del brain.RECENT[:-3]
-    brain._turn_tokens[0] = 0
+    brain.reset_tokens()
     events.emit("route", "agent " + (",".join(names) if names else "chat"))
     specs = [spec(n) for n in names]
     heavy = advanced.is_heavy(text) or advanced.is_multi_step(text)

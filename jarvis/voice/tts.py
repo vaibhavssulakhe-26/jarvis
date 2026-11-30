@@ -88,7 +88,7 @@ def languages():
 
 def limit(kind):
     try:
-        return max(0, int(config.get(f"GEMINI_TTS_DAILY_{kind.upper()}", "0") or 0))
+        return config.safe_int(f"GEMINI_TTS_DAILY_{kind.upper()}", 0, 0)
     except ValueError:
         return 0
 

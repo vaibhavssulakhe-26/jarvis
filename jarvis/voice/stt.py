@@ -8,11 +8,12 @@ import numpy as np
 import requests
 
 from ..core import config, lang
+from ..core.http import ThreadSession
 
 SR = 16000
 GROQ_URL = "https://api.groq.com/openai/v1/audio/transcriptions"
 CLOUD = config.stt_cloud()
-_http = requests.Session()
+_http = ThreadSession()
 _whisper = [None]
 _lock = threading.Lock()
 

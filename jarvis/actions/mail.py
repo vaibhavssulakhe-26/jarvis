@@ -57,7 +57,7 @@ def enabled():
 
 def _limit():
     try:
-        return max(1, min(50, int(config.get("MAIL_FETCH", "25"))))
+        return config.safe_int("MAIL_FETCH", 25, 1, 50)
     except ValueError:
         return 25
 

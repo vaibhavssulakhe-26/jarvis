@@ -79,6 +79,30 @@ def safe_int(name, default, lo=None, hi=None):
     return value
 
 
+# every numeric setting read with safe_int: name -> (default, lowest, highest). The doctor lists any that are set to something that is not a number.
+NUMERIC = {
+    "JARVIS_BUSY_SECONDS": (15, 5, 3600), "JARVIS_OFFLINE_SECONDS": (15, 5, 3600), "REQUEST_DEADLINE": (45, 10, 300), "MAX_RETRY_WAIT": (300, 5, 3600),
+    "CHAT_HISTORY_TURNS": (4, 1, 50), "AGENT_HISTORY_TURNS": (6, 1, 50), "HISTORY_MESSAGE_CHARS": (400, 50, 5000), "OLLAMA_FIRST_COLD": (60, 5, 600),
+    "OLLAMA_FIRST_WARM": (30, 5, 600), "OLLAMA_GAP": (15, 3, 300), "ADVANCED_DAILY": (40, 0, 100000), "GROQ_TPM": (8000, 0, 10 ** 7),
+    "OPENROUTER_TPM": (20000, 0, 10 ** 7), "HERMES_TPM": (4000, 0, 10 ** 7), "HERMES_TIMEOUT": (12, 2, 60), "HERMES_MAX_CHARS": (6000, 500, 50000),
+    "TELEGRAM_RATE": (20, 1, 1000), "TELEGRAM_POLL": (25, 1, 50), "MPV_VOLUME": (50, 0, 100), "MAIL_FETCH": (25, 1, 50), "AGENT_MAX_STEPS": (12, 1, 100),
+    "DISTRACTION_LIMIT_MIN": (25, 1, 1440),
+}
+
+
+def bad_numbers():
+    """Names from NUMERIC that are set to a value that is not a number (they fall back to their default, but it is probably a typo)."""
+    bad = []
+    for name in NUMERIC:
+        raw = get(name)
+        if raw:
+            try:
+                float(raw)
+            except ValueError:
+                bad.append(name)
+    return bad
+
+
 def stt_cloud():
     """True when speech recognition should use Groq. STT or JARVIS_STT, and g / groq / cloud all count."""
     value = (get("STT") or get("JARVIS_STT", "local")).lower()

@@ -185,7 +185,7 @@ def limit_minutes():
     if float(state.get("focus_until") or 0) > time.time():
         return FOCUS_LIMIT_MIN
     try:
-        return max(1, int(config.get("DISTRACTION_LIMIT_MIN", "25")))
+        return config.safe_int("DISTRACTION_LIMIT_MIN", 25, 1, 1440)
     except ValueError:
         return 25
 

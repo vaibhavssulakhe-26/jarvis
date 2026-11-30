@@ -51,7 +51,7 @@ def _open_log():
 def start_volume():
     """MPV_VOLUME (default 50): mpv's own level, kept below the speakers' limit so a voice carries over it."""
     try:
-        return max(0, min(100, int(float(config.get("MPV_VOLUME", "50")))))
+        return config.safe_int("MPV_VOLUME", 50, 0, 100)
     except ValueError:
         return 50
 

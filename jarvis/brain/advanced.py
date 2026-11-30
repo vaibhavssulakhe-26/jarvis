@@ -53,7 +53,7 @@ def is_multi_step(text):
 
 def daily():
     try:
-        return int(config.get("ADVANCED_DAILY", "40"))
+        return config.safe_int("ADVANCED_DAILY", 40, 0, 100000)
     except ValueError:
         return 40
 
@@ -72,7 +72,7 @@ WARN_AT = 80
 def cap(name, kind):
     """The daily cap for a provider from .env (GROQ_DAILY_TOKENS, GROQ_DAILY_CALLS, OPENROUTER_DAILY_TOKENS, ...); 0 means no cap."""
     try:
-        return max(0, int(config.get(f"{name.upper()}_DAILY_{kind.upper()}", "0") or 0))
+        return config.safe_int(f"{name.upper()}_DAILY_{kind.upper()}", 0, 0)
     except ValueError:
         return 0
 
