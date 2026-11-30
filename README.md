@@ -47,7 +47,7 @@ A personal voice assistant that runs locally on Linux. Talk to it, it listens, t
   connection and brain (local or advanced). Ctrl+K (or the search icon) opens a palette over every feature, setting and tool: "change assistant voice", "delete memory".
   Tab and the arrow keys work everywhere. Move the mouse over the globe: it tilts, a light follows the pointer, stars drift away and a faint trail follows; a click ripples and dragging spins the globe. The bubbles travel slowly round the centre.
   Reduced motion and low power are in Settings and the palette.
-- Quick-bar (default, `python -m jarvis.main`): a small window with a text box, a mic button, a status line and the last reply; type `@` for modes (advanced, notes, model, holo). `--full` opens the globe screen, as does the Expand button.
+- Edge pill (default, `python -m jarvis.main`): a slim bar with the status, three usage rings (advanced calls, Groq, OpenRouter) and a gear that opens the glass main window (menu, chat, search). `--quickbar` opens the older quick-bar, a small window with a text box, a mic button, a status line and the last reply; type `@` for modes (advanced, notes, model, holo). `--full` opens the globe screen, as does the Expand button on the quick-bar.
 - Home shows system gauges, provider cards with last latency, memory, a large core with the J.A.R.V.I.S title, a live feed, active agents,
   a mission timeline and a voice waveform strip. The window size is remembered. Below 1 GB free memory a LOW RAM chip appears and low power is on.
 - Themes: Ice (default, cyan with violet), Cyan, Amber (amber with red), Green, Red, Purple, Pink, White or a custom hue (Settings), by the top bar button, or by voice: "change theme to red",

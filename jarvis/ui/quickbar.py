@@ -2,56 +2,22 @@
 builds nothing else until Expand or Settings is used, which create the globe screen (`shell.Shell`) on first use. Closing the globe brings the bar back.
 No always-on-top and no window placement: a normal window, dragged by its title strip (or by the system title bar)."""
 import threading
-import time
-import traceback
 
-from PyQt6.QtCore import QObject, Qt, QTimer, pyqtSignal
+from PyQt6.QtCore import Qt, QTimer
 from PyQt6.QtGui import QKeySequence, QShortcut
-from PyQt6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QPlainTextEdit, QPushButton, QVBoxLayout, QWidget)
+from PyQt6.QtWidgets import QFrame, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QPushButton, QVBoxLayout, QWidget
 
 from .. import features
 from ..actions import events
 from ..core import config, state
-from . import design, status
+from . import design
+from .shared import (STATES, Bridge, Entry, Handle, ReplyState, current, dispatch, first_available, mode_label, mode_text, modes_for, resolve,  # noqa: F401
+                     step_mode)
 
 WIDTH, HEIGHT = 480, 150
 MIN_WIDTH, MIN_HEIGHT = 420, 140
 MAX_LINES = 4
 POLL_MS, POLL_LOW_MS = 500, 1000
-ERROR_WORDS = ("error", "stopped", "failed", "no answer", "could not")
-
-# state name -> (shape, label); the shape differs per state so colour is never the only cue
-STATES = {
-    "idle": ("○", "Idle, mic off"),
-    "waiting": ("◎", "Listening for wake word"),
-    "listening": ("◉", "Listening to you"),
-    "thinking": ("◐", "Thinking"),
-    "speaking": ("▶", "Speaking"),
-    "muted": ("⊘", "Muted"),
-}
-
-
-def resolve(snap):
-    """One key of STATES from a status.Snapshot: muted and a switched-off mic outrank what Jarvis is doing."""
-    if snap.paused:
-        return "idle"
-    if snap.muted:
-        return "muted"
-    if snap.speaking:
-        return "speaking"
-    if snap.thinking:
-        return "thinking"
-    return "listening" if snap.hearing else "waiting"
-
-
-def current():
-    """The live Snapshot, read from the state file, the voice and the ears (no provider calls)."""
-    from ..voice import voice
-    st = state.read()
-    return status.Snapshot(
-        paused=bool(st["paused"]), muted=bool(st["muted"]), speaking=voice.SPEAKING.is_set(), hearing=bool(getattr(events, "hearing", False)),
-        thinking=st["activity"] == "thinking" and time.time() - float(st["activity_at"]) < status.THINK_SECONDS)
-
 
 def first_run_problem():
     """One plain line when nothing can answer yet (no cloud key and no local model), else ''."""
@@ -63,51 +29,6 @@ def first_run_problem():
     return "No model is set up yet. Add GROQ_API_KEY to .env, or install Ollama and pull a small model."
 
 
-class Bridge(QObject):
-    event = pyqtSignal(str, str)
-    notice = pyqtSignal(str)
-
-
-class Entry(QPlainTextEdit):
-    """Enter sends, Shift+Enter adds a line, Up and Down move through the picker while it is open."""
-    submitted = pyqtSignal()
-    escaped = pyqtSignal()
-    step = pyqtSignal(int)
-    picked = pyqtSignal()
-
-    def __init__(self):
-        super().__init__()
-        self.picker_open = False
-        self.setTabChangesFocus(True)
-        self.setPlaceholderText("Ask Jarvis, or type @ for modes")
-        self.setFixedHeight(40)
-        self.setAccessibleName("Ask Jarvis")
-
-    def keyPressEvent(self, ev):
-        key, mods = ev.key(), ev.modifiers()
-        if key == Qt.Key.Key_Escape:
-            self.escaped.emit()
-        elif self.picker_open and key in (Qt.Key.Key_Up, Qt.Key.Key_Down):
-            self.step.emit(-1 if key == Qt.Key.Key_Up else 1)
-        elif self.picker_open and key in (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Tab):
-            self.picked.emit()
-        elif key in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and not mods & Qt.KeyboardModifier.ShiftModifier:
-            self.submitted.emit()
-        else:
-            super().keyPressEvent(ev)
-
-
-class Handle(QLabel):
-    """The title strip: dragging it asks the window system to move the window, which Wayland allows."""
-
-    def mousePressEvent(self, ev):
-        if ev.button() == Qt.MouseButton.LeftButton:
-            handle = self.window().windowHandle()
-            if handle is not None:
-                handle.startSystemMove()
-        super().mousePressEvent(ev)
-
-
 class QuickBar(QWidget):
     def __init__(self, listen=True, start_checks=True):
         super().__init__()
@@ -116,11 +37,9 @@ class QuickBar(QWidget):
         self.resize(WIDTH, HEIGHT)
         self.shell = None
         self.quitting = False
-        self.sender = self._dispatch
-        self.tier = ""
+        self.sender = dispatch
+        self.rs = ReplyState()
         self.reply = ""
-        self.pending = ""
-        self.streamed = False
         self.expanded = False
         self.state_key = ""
         self.modes = []
@@ -274,30 +193,14 @@ class QuickBar(QWidget):
         if text.strip():
             self.sender(text)
 
-    def _dispatch(self, text):
-        events.emit("you", text)
-        threading.Thread(target=self._run, args=(text,), daemon=True).start()
-
-    @staticmethod
-    def _run(text):
-        from ..core import main as core
-        try:
-            core.handle(text)
-        except Exception as e:
-            events.emit("sys", f"error: {type(e).__name__}")
-            traceback.print_exc()
-
     # ---------- the @ picker ----------
     def update_picker(self):
         text = self.entry.toPlainText()
-        self.modes = []
-        if text.startswith("@") and not any(c.isspace() for c in text):
-            word = text[1:].lower()
-            self.modes = [m for m in features.modes() if m[0].startswith(word)]
+        self.modes = modes_for(text)
         self.picker.clear()
-        for tag, title, _prefix, ok, why in self.modes:
-            item = QListWidgetItem(f"@{tag}   {title}" + ("" if ok else f"   ({why})"))
-            if not ok:
+        for mode in self.modes:
+            item = QListWidgetItem(mode_label(mode))
+            if not mode[3]:
                 item.setFlags(Qt.ItemFlag.NoItemFlags)
             self.picker.addItem(item)
         rows = len(self.modes)
@@ -305,23 +208,18 @@ class QuickBar(QWidget):
         self.picker.setVisible(rows > 0)
         if rows:
             self.picker.setFixedHeight(min(rows, 4) * 34 + 6)
-            self.picker.setCurrentRow(next((i for i, m in enumerate(self.modes) if m[3]), 0))
+            self.picker.setCurrentRow(first_available(self.modes))
         self.fit()
 
     def move_pick(self, delta):
-        n = len(self.modes)
-        row = self.picker.currentRow()
-        for _ in range(n):
-            row = (row + delta) % n
-            if self.modes[row][3]:
-                self.picker.setCurrentRow(row)
-                return
+        self.picker.setCurrentRow(step_mode(self.modes, self.picker.currentRow(), delta))
 
     def choose(self, item=None):
         row = self.picker.row(item) if isinstance(item, QListWidgetItem) else self.picker.currentRow()
-        if row < 0 or row >= len(self.modes) or not self.modes[row][3]:
+        text = mode_text(self.modes, row)
+        if not text:
             return
-        self.entry.setPlainText(f"@{self.modes[row][0]} ")
+        self.entry.setPlainText(text)
         cursor = self.entry.textCursor()
         cursor.movePosition(cursor.MoveOperation.End)
         self.entry.setTextCursor(cursor)
@@ -329,26 +227,16 @@ class QuickBar(QWidget):
 
     # ---------- replies ----------
     def on_event(self, kind, text):
+        changed = self.rs.feed(kind, text)
         if kind == "you":
-            self.reply, self.pending, self.streamed, self.tier = "", "", False, ""
+            self.reply = ""
             self.problem.hide()
             self.badge.hide()
             self.area.hide()
             self.fit()
-        elif kind == "tier":
-            self.tier = text
-        elif kind == "stream":
-            self.streamed = True
-            sentences, self.pending = _split(self.pending + text)
-            if sentences:
-                self.set_reply((self.reply + " " + sentences).strip())
-        elif kind == "stream_end":
-            if self.pending.strip():
-                self.set_reply((self.reply + " " + self.pending).strip())
-            self.pending = ""
-        elif kind == "jarvis":
-            self.set_reply(text)
-        elif kind == "sys" and any(w in text.lower() for w in ERROR_WORDS):
+        elif changed:
+            self.set_reply(self.rs.reply)
+        elif self.rs.problem and kind == "sys" and text == self.rs.problem:
             self.problem.setText(text)
             self.problem.show()
             self.fit()
@@ -356,7 +244,7 @@ class QuickBar(QWidget):
     def set_reply(self, text):
         self.reply = text
         self.text.setText(text)
-        self.badge.setVisible(self.tier == "advanced")
+        self.badge.setVisible(self.rs.tier == "advanced")
         self.area.show()
         self.layout_reply()
 
@@ -458,13 +346,6 @@ class QuickBar(QWidget):
             if exit_process:
                 os._exit(0)
         self.close()
-
-
-def _split(text):
-    """(finished sentences, the unfinished rest) while text is still arriving."""
-    from ..voice import speech
-    done, rest = speech.split(text, final=False)
-    return (" ".join(done) if isinstance(done, (list, tuple)) else done), rest
 
 
 def run(with_core=True):

@@ -7,7 +7,7 @@ Numbers below were measured on the repo as of the v4 audit (phase 1).
 
 | Command | What it starts |
 |---|---|
-| `python -m jarvis.main` | `core/main.py:main`: dashboard plus the voice loop (`--text` typed, `--no-ui` headless) |
+| `python -m jarvis.main` | `core/main.py:main`: edge pill plus the voice loop (`--full` globe, `--quickbar` older bar, `--text` typed, `--no-ui` headless) |
 | `python -m jarvis.scheduling.daemon` | reminders only, used by `systemd/jarvis-reminders.service` |
 | `python -m jarvis.routines run\|list\|now` | routines, used by `systemd/jarvis-routines.*` |
 | `python -m jarvis.doctor`, `.bench`, `.setup`, `.telegram`, `.ui.palette`, `.voice.dictate` | tools |
@@ -90,3 +90,13 @@ Verified by import graph, `vulture`, `ruff --select F`, and a word search over c
   next structural step; it touches every check, so it needs its own phase.
 - 14 `ruff F` findings remain (unused locals in `focus_tools`, `companion`, `digest`, `widgets`; a shadowed `guard` in `main`; `notes` redefined in `tools`).
 - Two private helpers named `_public` (`monitor.py`, `research.py`) look alike but differ.
+
+## UI v5
+
+`python -m jarvis.main` opens the edge pill (`ui/pill.py`): a 64 x 288 frameless bar with the status (`shared.resolve` over `status.Snapshot`), three
+usage rings (`pill.ring_data`, read from `brain/advanced.py`: advanced calls left, Groq and OpenRouter daily caps; amber at 80 percent, red at 100,
+"no cap" when none is set) and a gear. The gear opens the glass window (`ui/glass.py`) and hides the pill; closing the glass window shows the pill
+again, and closing the pill quits Jarvis (`Pill.quit_all`). The glass window has a collapsible menu column (360 px, 72 px collapsed), search over the
+menu and `features.search`, and a native Home/Chat page (history, streamed reply, ADVANCED badge, failure line, @ modes from `features.modes()`).
+Notes, Models, Settings, Activity and Stats open the matching page of the globe screen (`shell.Shell`, created on first use, `on_leave` returns to the
+glass window). `ui/shared.py` holds what the pill, glass window and old quick-bar share. `--full` opens the globe, `--quickbar` the older bar.

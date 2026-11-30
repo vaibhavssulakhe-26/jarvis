@@ -62,3 +62,5 @@ reply_language_check linux
 brain_limits_check
 voice_pipeline_check
 quickbar_check linux
+pill_check linux
+glass_check linux

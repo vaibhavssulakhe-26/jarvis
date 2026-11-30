@@ -892,8 +892,9 @@ def utf8_streams():
 
 HELP = """usage: python -m jarvis.main [option]
 
-  (no option)  open the quick-bar, a small window with a text box and a mic button
+  (no option)  open the edge pill: status, usage rings and a gear that opens the main window
   --full       open the globe screen directly
+  --quickbar   open the older quick-bar, a small window with a text box and a mic button
   --text       type commands in the terminal instead of speaking
   --no-ui      run without a window (voice only)
   --help       show this text
@@ -909,8 +910,11 @@ def main():
         if "--full" in sys.argv:
             from ..ui import shell
             return shell.run()
-        from ..ui import quickbar
-        return quickbar.run()
+        if "--quickbar" in sys.argv:
+            from ..ui import quickbar
+            return quickbar.run()
+        from ..ui import pill
+        return pill.run()
     start()
     if "--text" in sys.argv:
         print("text mode: type a command, Ctrl+C to stop")

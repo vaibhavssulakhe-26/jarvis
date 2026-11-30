@@ -398,3 +398,15 @@ See "How to test phases 22 to 28" in README.md.
 - The globe screen is built only when Expand or Settings is first used, so the bar adds almost no memory. Closing the bar quits Jarvis (there is no tray until the globe has been built).
 - Ctrl+K opens the globe screen and its palette; the palette does not fit in the small window.
 - Needs a real screen: window size and look on KDE Wayland, dragging, status dot clarity, mic toggle.
+
+
+## UI v5, phase 1 (edge pill and glass window)
+### Built
+- `jarvis/ui/pill.py` (default window: status shape and word, three usage rings from `data/usage.json` and the daily caps, gear, reply popover), `jarvis/ui/glass.py` (frameless translucent main window with a menu column and a native Home/Chat page), `jarvis/ui/shared.py` (status states, `Entry`, `Handle`, `dispatch`, the @ helpers and `ReplyState`, moved out of `quickbar.py`), new tokens in `ui/design.py` (`PILL_SIZE`, `GLASS_SIZE`, `GLASS_MENU`, `ring_colour`, `glass_surface`), `--quickbar` in `core/main.py`, `scripts/pill_check.py`, `scripts/glass_check.py`.
+- Nothing from the old UI was deleted: the quick-bar (`--quickbar`) and the globe screen (`--full`) work as before.
+
+### Decisions and limits
+- The glass surface is a gradient plus grain, not a real blur. Text contrast is checked against the worst case (white or black desktop behind it).
+- The pill restores its last position only on X11; on Wayland the window system places it. The reply popover is positioned beside the pill on X11 only.
+- Notes, Models, Settings, Activity and Stats open the existing page of the globe screen (built on first use). 3D has no page yet and says so.
+- Needs a real screen: pill size and look, drag, ring readability, glass look, gear and close behaviour, mic toggle.

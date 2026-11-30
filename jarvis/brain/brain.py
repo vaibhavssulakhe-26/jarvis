@@ -15,6 +15,7 @@ import requests
 from ..core import config, jsonfile, lang, persona, profile
 from ..memory import facts, memory, threads
 from . import advanced as advanced_mod
+from . import hermes as hermes_mod
 from . import local
 
 GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
@@ -25,7 +26,7 @@ OPENROUTER_MODELS = [m.strip() for m in config.get(
     "OPENROUTER_MODEL", "google/gemma-4-26b-a4b-it:free,nvidia/nemotron-3.5-lightning:free").split(",") if m.strip()]
 OPENROUTER_BUDGET = 30
 ASK_TOKENS = 300
-BUSY_SECONDS = 60
+BUSY_SECONDS = max(5, int(config.get("JARVIS_BUSY_SECONDS", "15") or 15))
 CACHE_SIZE = 30
 CACHE_TTL = 300
 PLAN_TOKENS = 500
@@ -65,7 +66,7 @@ _ollama_said = [0.0]
 _offline_until = [0.0]
 LIMITED = {"count": 0}
 LATENCY = {}
-OFFLINE_SECONDS = 60
+OFFLINE_SECONDS = max(5, int(config.get("JARVIS_OFFLINE_SECONDS", "15") or 15))
 FAILED = {}        # provider -> (HTTP status or 0 or -1, time) of its last failure; cleared by an answer
 RETRY = {}         # provider -> seconds the last 429 said to wait
 _outage = {"said": False}
@@ -578,7 +579,20 @@ def _extra_call(pid):
     return call
 
 
-PROVIDERS = (("groq", _try_groq), ("openrouter", _try_openrouter), ("ollama", _try_ollama))
+def _try_hermes(messages, max_tokens, want_json):
+    """One-shot Hermes agent fallback when the cloud brains are limited."""
+    if not hermes_mod.enabled() or not hermes_mod.available():
+        return None, -2
+    text = hermes_mod.ask(messages, max_tokens, want_json)
+    if text and (not want_json or _extract_json(text) is not None):
+        _record("hermes", True, 200)
+        return text, 200
+    _record("hermes", False, -1, "the Hermes CLI did not return a usable answer")
+    return None, -1
+
+
+PROVIDERS = (("groq", _try_groq), ("openrouter", _try_openrouter),
+             ("hermes", _try_hermes), ("ollama", _try_ollama))
 
 
 def _chain():
@@ -628,7 +642,7 @@ def _cap_warn(name):
             break
 
 
-LABELS = {"groq": "Groq", "openrouter": "OpenRouter", "ollama": "The local model"}
+LABELS = {"groq": "Groq", "openrouter": "OpenRouter", "hermes": "Hermes (this agent)", "ollama": "The local model"}
 
 
 CAUSES = {-4: "has too little free memory to load", -5: "timed out waiting for the first word", -6: "stopped answering mid-reply", -7: "does not have that model installed",

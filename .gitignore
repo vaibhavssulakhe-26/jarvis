@@ -13,3 +13,6 @@ models/voices/
 *.onnx.json
 .venv*/
 data/traces.jsonl*
+
+.env.*
+!.env.example

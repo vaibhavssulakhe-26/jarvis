@@ -431,7 +431,11 @@ the `@tool` decorator; modules with their own tools are imported at the bottom o
   and says so once. Short phrases (60 characters) are cached in the runtime dir. Counts in data/tts-usage.json (never text); Stats shows `tts_today`; Doctor `tts engine`. The key is read from .env and appears nowhere.
   `scripts/voice_pipeline_check.py` (fakes only; `scripts/voice_check.py` is the older voice lister).
 
-- Quick-bar: `ui/quickbar.py` (`QuickBar`, default for `python -m jarvis.main`; `--full` runs `shell.run`, `--help` prints `core.main.HELP` and starts nothing). 480x150 normal window, no always-on-top; `Handle` drags with `startSystemMove`.
+- Quick-bar: `ui/quickbar.py` (`QuickBar`, opened by `--quickbar` (the pill is the default now); `--full` runs `shell.run`, `--help` prints `core.main.HELP` and starts nothing). 480x150 normal window, no always-on-top; `Handle` drags with `startSystemMove`.
   States come from `status.Snapshot` through `resolve` (idle mic off, waiting for wake word, listening to you, thinking, speaking, muted), each with its own shape and text. The mic button sets `paused` in the state file. Replies arrive on the event bus (`stream` sentence by
   sentence via `speech.split`, `jarvis`, `tier` for the ADVANCED badge, `sys` error lines for the failure reason). `@` tags come from `features.MODES` / `modes()` (availability from the tool table) and `expand_mode` turns `@advanced` into "use advanced", so the advanced budget applies unchanged.
   Expand and Settings build `shell.Shell` once (`Shell.on_leave` brings the bar back). `first_run_problem` gives one plain line when there is no key and no local model. `scripts/quickbar_check.py`.
+
+- UI v5 (phase 1): `python -m jarvis.main` opens `ui/pill.py` (edge pill: status, three usage rings from `advanced.percent` / `advanced.used`, gear, reply popover); the gear opens `ui/glass.py` (frameless translucent window,
+  menu Home / Chat / Notes / Models / 3D / Settings plus Activity and Stats, search over the menu and `features.search`, native Home/Chat page). Other items open the existing page in `shell.Shell`; 3D says it is coming. Closing the glass window returns to the pill,
+  closing the pill quits. `ui/shared.py` has the code shared with `quickbar.py` (`--quickbar`, kept for comparison); tokens `PILL_SIZE`, `GLASS_SIZE`, `GLASS_MENU`, `ring_colour`, `glass_surface` live in `design.py`. `scripts/pill_check.py`, `scripts/glass_check.py`.

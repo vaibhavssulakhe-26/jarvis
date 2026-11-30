@@ -225,9 +225,9 @@ check("closing the globe shows the bar again", q.isVisible())
 q.shell = None
 
 # startup flags and help
-with mock.patch("jarvis.ui.quickbar.run") as quick, mock.patch("jarvis.ui.shell.run") as full, mock.patch.object(sys, "argv", ["jarvis"]):
+with mock.patch("jarvis.ui.quickbar.run") as quick, mock.patch("jarvis.ui.shell.run") as full, mock.patch.object(sys, "argv", ["jarvis", "--quickbar"]):
     core.main()
-check("no flag opens the quick-bar", quick.called and not full.called)
+check("--quickbar opens the quick-bar", quick.called and not full.called)
 with mock.patch("jarvis.ui.quickbar.run") as quick, mock.patch("jarvis.ui.shell.run") as full, mock.patch.object(sys, "argv", ["jarvis", "--full"]):
     core.main()
 check("--full opens the globe screen", full.called and not quick.called)

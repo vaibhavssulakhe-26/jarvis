@@ -1,9 +1,10 @@
 """The design system of the new window: tokens (colour, spacing, radius, motion), pre-rendered backdrop and glass, the motion budget and the
 settings that cut it. Every colour of the globe screen, the bubbles, the bottom panel and the palette comes from here."""
+import random
 from dataclasses import dataclass
 
 from PyQt6.QtCore import QEasingCurve, QPointF, QRectF, Qt
-from PyQt6.QtGui import QColor, QFont, QLinearGradient, QPainter, QPen, QPixmap, QRadialGradient
+from PyQt6.QtGui import QColor, QFont, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap, QRadialGradient
 
 from .dashboard import themes
 
@@ -300,6 +301,60 @@ def glass(w, h, radius=RADIUS["m"], hot=False):
     p.end()
     cache[key] = pm
     return pm
+
+# the edge pill and the glass window: sizes, the two warning thresholds for the usage rings, and the translucent surface
+PILL_SIZE = (64, 288)
+GLASS_SIZE = (860, 600)
+GLASS_MENU = {"wide": 360, "narrow": 72}
+RING_WARN, RING_FULL = 80, 100
+GLASS_ALPHA = 238
+
+
+def ring_colour(percent, capped=True):
+    """Accent below 80 percent, amber from 80, red at 100; the dim colour when there is no cap to measure against."""
+    if not capped:
+        return DIM
+    return ERROR if percent >= RING_FULL else WARN if percent >= RING_WARN else ACCENT
+
+
+def glass_surface(w, h, radius=RADIUS["l"]):
+    """The translucent window body: a dark vertical gradient tinted with the background depth colour, a light grain and a thin border.
+    Rendered once per size and look; there is no live blur."""
+    key = ("surface", w, h, radius, version[0])
+    cache = _cache["glass"]
+    if key in cache:
+        return cache[key]
+    if len(cache) > 48:
+        cache.clear()
+    pm = QPixmap(max(1, w), max(1, h))
+    pm.fill(Qt.GlobalColor.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    path = QPainterPath()
+    path.addRoundedRect(QRectF(0.5, 0.5, w - 1, h - 1), radius, radius)
+    fill = QLinearGradient(0, 0, w * 0.4, h)
+    top, bottom = QColor(BG_DEPTH), QColor(BG)
+    top.setAlpha(GLASS_ALPHA)
+    bottom.setAlpha(GLASS_ALPHA)
+    fill.setColorAt(0, top)
+    fill.setColorAt(1, bottom)
+    p.fillPath(path, fill)
+    p.setClipPath(path)
+    grain = QColor("#ffffff")
+    rng = random.Random(7)
+    for _ in range(int(w * h / 90)):
+        grain.setAlpha(rng.randint(3, 9))
+        p.setPen(grain)
+        p.drawPoint(rng.randrange(w), rng.randrange(h))
+    p.setClipping(False)
+    edge = QColor("#ffffff")
+    edge.setAlpha(40)
+    p.setPen(QPen(edge, 1))
+    p.drawPath(path)
+    p.end()
+    cache[key] = pm
+    return pm
+
 
 
 def qss():

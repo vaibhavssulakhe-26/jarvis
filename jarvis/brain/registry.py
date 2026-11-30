@@ -12,12 +12,14 @@ from ..actions import stats
 from ..core import config, jsonfile
 from . import brain, local
 
-BUILTIN = ("ollama", "groq", "openrouter")
-LABELS = {"ollama": "Ollama (this laptop)", "groq": "Groq", "openrouter": "OpenRouter"}
+BUILTIN = ("ollama", "groq", "openrouter", "hermes")
+LABELS = {"ollama": "Ollama (this laptop)", "groq": "Groq", "openrouter": "OpenRouter",
+          "hermes": "Hermes (this agent)"}
 CAPABILITIES = {
     "ollama": ["local and offline", "chat", "tool plans as JSON", "streaming"],
     "groq": ["chat", "native tool calling", "vision", "streaming", "larger tier for hard questions"],
     "openrouter": ["chat", "code (CODE_PROVIDER)", "many models"],
+    "hermes": ["full agent fallback", "chat", "tools", "used when Groq/OpenRouter are limited"],
 }
 DEFAULT_URLS = {"groq": "https://api.groq.com/openai/v1", "openrouter": "https://openrouter.ai/api/v1"}
 PROBES = {}
@@ -89,6 +91,8 @@ def configured(pid):
     """Set up in config: Ollama always (it needs no key), a cloud provider when its key is set (and, for an extra one, its URL)."""
     if pid == "ollama":
         return True
+    if pid == "hermes":
+        return brain.hermes_mod.available()
     if pid == "openrouter" or pid == "groq":
         return key_set(pid)
     return key_set(pid) and bool(base_url(pid))
@@ -101,8 +105,9 @@ def order():
     if mode == "offline":
         return [("ollama", "primary")]
     if mode == "hybrid":
-        return [("groq", "primary"), ("openrouter", "fallback")] + extras + [("ollama", "fallback")]
-    return [("ollama", "primary"), ("groq", "advanced"), ("openrouter", "advanced")] + [(n, "advanced") for n, _ in extras]
+        return [("groq", "primary"), ("openrouter", "fallback"), ("hermes", "fallback")] + extras + [("ollama", "fallback")]
+    return [("ollama", "primary"), ("groq", "advanced"), ("openrouter", "advanced"),
+            ("hermes", "fallback")] + [(n, "advanced") for n, _ in extras]
 
 
 def role(pid):
