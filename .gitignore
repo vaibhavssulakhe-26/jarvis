@@ -16,3 +16,9 @@ data/traces.jsonl*
 
 .env.*
 !.env.example
+
+CLAUDE.md
+NOTES.md
+docs/TODO.md
+.vscode/
+doctor-debug.txt
