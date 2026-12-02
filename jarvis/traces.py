@@ -104,17 +104,42 @@ def last_failed():
     return not _last.get("ok", True)
 
 
+WRITE_FAILURES = {"count": 0, "last": "", "at": 0.0, "said": 0.0}
+TELL_EVERY = 300
+
+
+def write_failed(what, exc):
+    """A trace could not be written or corrected. Counted (`write_failures`), shown in Activity at most every five minutes and in the doctor; the
+    request itself never fails because of it."""
+    now = time.time()
+    with _lock:
+        WRITE_FAILURES["count"] += 1
+        WRITE_FAILURES.update(last=f"{what}: {type(exc).__name__}", at=now)
+        tell = now - WRITE_FAILURES["said"] >= TELL_EVERY
+        if tell:
+            WRITE_FAILURES["said"] = now
+        n = WRITE_FAILURES["count"]
+    if tell:
+        from .actions import events
+        events.emit("sys", f"traces could not be saved ({type(exc).__name__} while trying to {what}), {n} so far; check that {config.DATA} is writable")
+
+
+def write_failures():
+    """(count since start, the last failure as 'what: ExceptionName' or '')."""
+    return WRITE_FAILURES["count"], WRITE_FAILURES["last"]
+
+
 def append(line):
     with _lock:
         p = path()
-        p.parent.mkdir(parents=True, exist_ok=True)
         try:
+            p.parent.mkdir(parents=True, exist_ok=True)
             if p.exists() and p.stat().st_size >= MAX_BYTES:
                 p.replace(p.with_name(p.name + ".1"))
             with p.open("a", encoding="utf-8") as f:
                 f.write(json.dumps(line, ensure_ascii=False) + "\n")
-        except OSError:
-            pass
+        except OSError as exc:
+            write_failed("write a trace", exc)
 
 
 def mark_corrected(trace_id):
@@ -123,7 +148,8 @@ def mark_corrected(trace_id):
         p = path()
         try:
             lines = p.read_text(encoding="utf-8").splitlines()
-        except OSError:
+        except OSError as exc:
+            write_failed("read a trace to correct it", exc)
             return False
         for i in range(len(lines) - 1, max(-1, len(lines) - 6), -1):
             try:
@@ -133,7 +159,11 @@ def mark_corrected(trace_id):
             if row.get("id") == trace_id:
                 row["corrected"] = True
                 lines[i] = json.dumps(row, ensure_ascii=False)
-                p.write_text("\n".join(lines) + "\n", encoding="utf-8")
+                try:
+                    p.write_text("\n".join(lines) + "\n", encoding="utf-8")
+                except OSError as exc:
+                    write_failed("mark a trace as corrected", exc)
+                    return False
                 return True
     return False
 

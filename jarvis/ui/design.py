@@ -4,6 +4,7 @@ import random
 
 from PyQt6.QtCore import QEasingCurve, QPointF, QRectF, Qt
 from PyQt6.QtGui import QColor, QFont, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap
+from ..core.errors import swallowed
 
 BG = "#06070b"
 BG_DEPTH = "#161a45"
@@ -130,8 +131,8 @@ def update(**changes):
     for fn in list(listeners):
         try:
             fn()
-        except Exception:
-            pass
+        except Exception as exc:
+            swallowed("ui.design.update", exc)
     return settings()
 
 
@@ -202,8 +203,8 @@ def set_ui_flag(name, on):
     for fn in list(listeners):
         try:
             fn()
-        except Exception:
-            pass
+        except Exception as exc:
+            swallowed("ui.design.set_ui_flag", exc)
 
 
 def load_window():

@@ -8,6 +8,7 @@ from datetime import datetime
 from .. import redact
 from ..actions import events
 from ..core import config, jsonfile
+from ..core.errors import swallowed
 
 KEEP = 400
 SUMMARY_CHARS = 500
@@ -37,8 +38,8 @@ def _notify(kind, **info):
     for fn in list(changed):
         try:
             fn(kind, info)
-        except Exception:
-            pass
+        except Exception as exc:
+            swallowed("memory.threads._notify", exc)
 
 
 def save(thread):
@@ -212,7 +213,7 @@ def summary(old):
 def context(turns=12, per_message=700, skip_last=None):
     """Messages for the model: the last `turns` turns (user and assistant pairs, 2 * turns messages) and, when the thread is longer, a
     one-line summary of what came before. `skip_last` drops the final user message when it is the question being answered now."""
-    msgs = [m for m in current()["messages"] if m["role"] in ("user", "assistant")]
+    msgs = [m for m in current()["messages"] if m["role"] in ("user", "assistant") and not m.get("error")]
     if skip_last and msgs and msgs[-1]["role"] == "user" and msgs[-1]["text"].strip() == redact.mask(str(skip_last)).strip():
         msgs = msgs[:-1]
     keep = msgs[-2 * turns:]

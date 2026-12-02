@@ -260,6 +260,8 @@ def _waiting():
 
 LANG_VERBS = ("speak", "talk", "reply", "respond", "answer", "write", "chat")
 DIRECT = [
+    (re.compile(r"^(?:please )?(?:(?:switch|change|go|swap) (?:over )?to|(?:use|enable|start|turn on|activate|open|launch|ask|is|are you using)) (?:the )?hermes"
+                r"(?: agent| provider| brain| mode| fallback| on| enabled)?$", re.I), "hermes_info", lambda m: {}),
     (re.compile(r"^(?:please )?(?:(?:can you |could you |will you )?(?:speak|talk|reply|respond|answer|write|chat)(?: to me| back)? (?:in|using)|"
                 r"(?:switch|change) (?:the |your )?(?:reply |response |answer )?(?:language )?to|(?:use|speak|reply|answer) only)"
                 r" (hindi|kannada|english)(?: (?:from now on|please|only|now|again|always))*$", re.I),
@@ -590,9 +592,9 @@ def direct(text):
     """Phrases that map straight to one tool, without asking the brain."""
     t = " ".join(text.strip().rstrip(".?!,").split())
     t = re.sub(r"^(?:(?:so|well|okay|ok|now|and|then|alright|hey)\b[ ,]*)+", "", t, flags=re.I) or t
-    for pattern, action, make, *guard in DIRECT:
+    for pattern, action, make, *when in DIRECT:
         m = pattern.match(t)
-        if m and action in tools.TOOLS and (not guard or guard[0]()):
+        if m and action in tools.TOOLS and (not when or when[0]()):
             args = make(m)
             if args is None:
                 continue

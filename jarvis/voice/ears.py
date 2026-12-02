@@ -20,6 +20,7 @@ from ..actions import events, mpvctl
 from ..core import config, state
 from ..scheduling import reminders
 from . import echo, gate, listen, ptt, stt, vad, voice
+from ..core.errors import swallowed
 
 SR = stt.SR
 BLOCK = 1280  # 80 ms of audio per step
@@ -266,8 +267,8 @@ class Ears:
             try:
                 with self.oww_lock:
                     fn()
-            except Exception:
-                pass
+            except Exception as exc:
+                swallowed("voice.ears._reset_wake", exc)
 
     def _reset(self):
         events.hearing = False
@@ -410,8 +411,8 @@ class Ears:
                 print(f"  (listening step failed: {type(e).__name__}; still listening)")
             try:
                 self._reset()
-            except Exception:
-                pass
+            except Exception as exc:
+                swallowed("voice.ears.listen_step", exc)
 
     def _step(self, block):
         now = time.time()

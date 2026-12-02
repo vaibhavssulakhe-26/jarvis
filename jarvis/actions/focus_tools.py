@@ -3,7 +3,6 @@ import threading
 from datetime import datetime
 
 from .. import redact
-from ..core import config
 from ..memory import notes, rag
 from ..scheduling import pomodoro
 from . import study
@@ -71,8 +70,6 @@ def good_morning(args):
         events.emit("sys", saved["text"])
         return speech.Full(saved["spoken"])
     now = datetime.now()
-    part = "morning" if now.hour < 12 else "afternoon" if now.hour < 17 else "evening"
-    who = config.PET_NAME
     sentences = [f"It is {now:%A}, {now.day} {now:%B}."]
     mine = _today_reminders()
     if mine:

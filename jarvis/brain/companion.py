@@ -17,7 +17,6 @@ def start():
         return
 
     def loop():
-        pet = config.PET_NAME or "there"
         warned = False
         night_day = None
         time.sleep(60)

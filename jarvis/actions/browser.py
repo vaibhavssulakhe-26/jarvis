@@ -17,6 +17,7 @@ from .. import platform
 from ..brain import brain
 from ..core import config
 from .tools import ToolError, tool
+from ..core.errors import swallowed
 
 INSTALL_HELP = ("Browser control needs Playwright. In the Jarvis environment run: pip install playwright. "
                 "It uses Google Chrome if that is installed; otherwise also run: playwright install chromium.")
@@ -221,8 +222,8 @@ class _Worker:
         if self.page is not None:
             try:
                 self.page.wait_for_timeout(20)
-            except Exception:
-                pass
+            except Exception as exc:
+                swallowed("actions.browser._idle", exc)
         if self.ctx is not None and time.time() - _last_use[0] > idle_minutes() * 60:
             self._close()
 
@@ -231,8 +232,8 @@ class _Worker:
             try:
                 if obj is not None:
                     getattr(obj, method)()
-            except Exception:
-                pass
+            except Exception as exc:
+                swallowed("actions.browser._close", exc)
         self.ctx = self.pw = self.page = None
 
     # called only on the worker thread
@@ -289,8 +290,8 @@ def _on_download(download):
     url, name = download.url, download.suggested_filename
     try:
         download.cancel()
-    except Exception:
-        pass
+    except Exception as exc:
+        swallowed("actions.browser._on_download", exc)
     _downloads.append((url, name, time.time()))
     from ..core import main as core
     from ..voice import voice
@@ -310,8 +311,8 @@ def shutdown():
         W.q.put((None, fut))
         try:
             fut.result(8)
-        except Exception:
-            pass
+        except Exception as exc:
+            swallowed("actions.browser.shutdown", exc)
 
 
 atexit.register(shutdown)
@@ -327,14 +328,14 @@ def goto(pg, url):
     pg.goto(url, wait_until="domcontentloaded", timeout=30000)
     try:
         pg.wait_for_load_state("load", timeout=10000)
-    except Exception:
-        pass
+    except Exception as exc:
+        swallowed("actions.browser.goto", exc)
     for other in list(pg.context.pages):
         if other is not pg and not other.is_closed() and other.url in ("about:blank", "chrome://newtab/"):
             try:
                 other.close()
-            except Exception:
-                pass
+            except Exception as exc:
+                swallowed("actions.browser.goto", exc)
 
 
 def open_page(url):
@@ -471,8 +472,8 @@ def browse_click(args):
         item.click(timeout=8000)
         try:
             pg.wait_for_load_state("domcontentloaded", timeout=5000)
-        except Exception:
-            pass
+        except Exception as exc:
+            swallowed("actions.browser.go", exc)
         _guard(pg)
         return info.get("text") or text
     shown = W.run(go)

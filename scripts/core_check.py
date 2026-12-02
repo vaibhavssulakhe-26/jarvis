@@ -40,7 +40,7 @@ from scripts.fakes import fake_handctl  # noqa: E402
 fake_handctl.make(tmp / "handctl")
 from jarvis import platform  # noqa: E402
 from jarvis.actions import apps, file_tools, files, handoff, play, screen, tools  # noqa: E402
-from jarvis.brain import agent, brain  # noqa: E402
+from jarvis.brain import agent, brain  # noqa: E402,F401
 from jarvis.core import access, main as core  # noqa: E402
 from jarvis.memory import rag  # noqa: E402
 from jarvis.voice import voice  # noqa: E402

@@ -11,6 +11,7 @@ from .. import platform
 from ..core import config, state
 from ..core.errors import ToolError
 from . import stt
+from ..core.errors import swallowed
 
 MAX_SECONDS = 60
 SILENCE_SECONDS = 1.2
@@ -40,8 +41,8 @@ def paste(text):
         from ..actions import windows
         win = windows.active_window()
         shift = bool(win) and any(t in win[0].lower() for t in TERMINALS)
-    except Exception:
-        pass
+    except Exception as exc:
+        swallowed("voice.dictate.paste", exc)
     time.sleep(0.3)
     platform.send_paste(terminal=shift)
     return True

@@ -8,6 +8,7 @@ from ..brain import brain
 from ..core import config
 from .. import alerts, tasks, timetable
 from . import ical
+from ..core.errors import swallowed
 
 MAX_PROMPT_TOKENS = 640
 OUT_TOKENS = 150
@@ -85,8 +86,8 @@ def gather(now=None):
         data["missing"].append("reminders")
     try:
         data["roadmap"] = study.next_item() or ""
-    except Exception:
-        pass
+    except Exception as exc:
+        swallowed("routines.morning.gather", exc)
     try:
         plan = timetable.brief_lines(now)
         data["classes"], data["deadlines"] = plan["classes"], plan["deadlines"]
@@ -97,8 +98,8 @@ def gather(now=None):
     try:
         from ..actions import notes_quiz
         data["study"] = notes_quiz.daily_set(now.date())
-    except Exception:
-        pass
+    except Exception as exc:
+        swallowed("routines.morning.gather", exc)
     cur = pomodoro.status()
     data["focus"] = f"{cur['kind']} timer, {pomodoro.left() / 60:.0f} minutes left" if cur else "no focus timer running"
     return data

@@ -1,4 +1,6 @@
 """A tiny message bus so the window can show what Jarvis hears and says."""
+from ..core.errors import swallowed
+
 listeners = []
 level = 0.0
 out_level = 0.0
@@ -14,8 +16,8 @@ def emit(kind, text):
     for fn in list(listeners):
         try:
             fn(kind, str(text))
-        except Exception:
-            pass
+        except Exception as exc:
+            swallowed("actions.events.emit", exc)
 
 
 def set_level(value):

@@ -7,6 +7,7 @@ from datetime import date, datetime, timedelta, timezone
 import requests
 
 from ..core import config
+from ..core.errors import swallowed
 
 CACHE_SECONDS = 900
 MAX_BYTES = 3_000_000
@@ -54,8 +55,8 @@ def _stamp(value, params):
         try:
             from zoneinfo import ZoneInfo
             return dt.replace(tzinfo=ZoneInfo(tzid)).astimezone().replace(tzinfo=None), False
-        except Exception:
-            pass
+        except Exception as exc:
+            swallowed("routines.ical._stamp", exc)
     return dt, False
 
 

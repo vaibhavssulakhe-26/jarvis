@@ -1,6 +1,6 @@
 """Voice tools for diagnostics, the request traces and the offline model."""
 from .. import doctor, traces
-from ..brain import brain
+from ..brain import brain, hermes
 from ..core import config
 from . import events
 from .tools import tool
@@ -45,3 +45,12 @@ def run_benchmark(args):
     print("\n" + text + "\n")
     events.emit("sys", text)
     return f"{summary['passed']} of {summary['total']} phrases routed correctly, average {summary['avg_ms']} milliseconds, slowest typical {summary['p95_ms']}."
+
+
+@tool("hermes_info", 'args {} - say what Hermes is (an optional fallback brain, not an app) and whether it is on; for "switch to hermes", "use hermes", "is hermes on"')
+def hermes_info(args):
+    if not hermes.enabled():
+        return "Hermes is not an app, it is an optional fallback brain that answers when the cloud brains are limited. To turn it on, put HERMES=on in the .env file and restart me."
+    if not hermes.available():
+        return "Hermes is switched on, but the hermes command is not installed, so it cannot answer yet."
+    return "Hermes is on. It is not an app, it answers only when Groq and OpenRouter cannot."

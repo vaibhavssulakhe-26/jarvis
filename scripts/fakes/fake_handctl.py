@@ -1,7 +1,7 @@
 """A stand-in for handctl: a bridge.py with the same four commands whose "viewer" is a small process holding a real Unix socket.
 make(folder) builds <folder>/bridge.py, <folder>/.venv/bin/python and <folder>/models. Set FAKE_LOG to a file to record every command and
 FAKE_MODE to busy (the viewer never comes up) or refuse (every command fails)."""
-import os
+import os  # noqa: F401
 import sys
 from pathlib import Path
 

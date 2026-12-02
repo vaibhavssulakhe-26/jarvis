@@ -17,6 +17,7 @@ from ..core import config, refs
 from ..core.text import fence
 from . import events, procs
 from .tools import ToolError, _launch, tool
+from ..core.errors import swallowed
 
 WORKSPACE = Path(config.get("CODE_WORKSPACE") or "~/Projects/jarvis-builds").expanduser()
 MAX_FILES = 5
@@ -699,8 +700,8 @@ def open_web(url):
         from . import browser
         if browser.ready():
             return browser.open_page(url)
-    except Exception:
-        pass
+    except Exception as exc:
+        swallowed("actions.coder.open_web", exc)
     from .tools import _browser
     _browser(url)
 

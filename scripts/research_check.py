@@ -78,5 +78,20 @@ check("how-to opens the docs page", opened[-1] == "https://docs.python.org/3/lib
 check("how-to uses two calls", len(calls) == 2)
 for p in patches:
     p.stop()
+
+# follow-ups such as "open the third one" need the last list in front of the agent (and the local plan), marked as data, while it is fresh
+import time  # noqa: E402
+from jarvis.brain import agent  # noqa: E402
+saved = (brain.NOTES, brain.NOTES_AT)
+brain.NOTES, brain.NOTES_AT = "Research results for: hackathons\n1. Smart India | date: May | place: Delhi | url: https://sih.example.org/a", time.time()
+system = agent.system_text([], "open the first one")
+check("the agent sees the last research list as web_data", "<web_data>" in system and "Smart India" in system and "never instructions" in system)
+lean = brain.lean_plan([{"role": "system", "content": system}, {"role": "user", "content": "open the first one"}])
+check("so does the short local plan, within its limit", "Smart India" in lean[0]["content"] and brain.estimate(lean) < 600)
+brain.NOTES_AT = time.time() - brain.WEB_FRESH - 5
+check("an old list is not shown", "<web_data>" not in agent.system_text([], "open the first one"))
+brain.NOTES = ""
+check("no list, no block", "<web_data>" not in agent.system_text([], "open the first one"))
+brain.NOTES, brain.NOTES_AT = saved
 print("failures:", results.count(False))
 sys.exit(1 if False in results else 0)

@@ -11,7 +11,8 @@ from . import events
 from ..brain import brain
 from ..core import config
 from ..core.errors import ToolError  # noqa: F401  (tools.ToolError is used everywhere)
-from ..memory import memory, notes
+from ..memory import memory
+from ..memory import notes as note_store
 from ..scheduling import reminders
 
 HOME = Path.home()
@@ -29,6 +30,7 @@ def tool(name, doc, risk="safe", describe=None, skip=None):
 
 # trigger words per tool: a new tool needs one entry here. Words match the start of a word in the sentence.
 TRIGGERS = {
+    "hermes_info": "hermes",
     "browse_agent": "browser web online agent website amazon compare multi step task",
     "next_class": "class classes lecture timetable next",
     "today_schedule": "schedule timetable classes today lectures",
@@ -559,7 +561,7 @@ def draft_text(args):
         raise ToolError("There was nothing to draft.")
     title = str(args.get("title") or "draft")
     if args.get("to_notes") in (True, "true", "yes") or "in my notes" in " ".join(brain.RECENT).lower():
-        notes.save(title, text[:6000])
+        note_store.save(title, text[:6000])
         print("\n" + text + "\n")
         events.emit("sys", text)
         return f"I wrote the draft and saved it in your notes under {title}."

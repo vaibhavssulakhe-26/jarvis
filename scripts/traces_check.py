@@ -157,4 +157,46 @@ check("bench: saved as bench-<date>.json", path.name.startswith("bench-") and js
 check("bench: latest() reads it back", bench.latest()["avg_ms"] == summary["avg_ms"])
 check("bench: command line runs", subprocess.run([sys.executable, "-m", "jarvis.bench"], cwd=root, capture_output=True, text=True,
       env={**os.environ}).returncode == 0)
+
+# a trace that cannot be written is counted and shown, never silent, and the request does not fail
+told = []
+events.listeners.append(lambda kind, text: told.append(text) if kind == "sys" and "traces could not be saved" in text else None)
+traces.WRITE_FAILURES.update(count=0, last="", at=0.0, said=0.0)
+real_open = Path.open
+
+
+def deny(self, *a, **k):
+    if self.name.startswith("traces.jsonl"):
+        raise PermissionError(13, "Permission denied", str(self))
+    return real_open(self, *a, **k)
+
+
+with mock.patch.object(Path, "open", deny):
+    traces.append({"id": 1, "heard": "one"})
+    traces.append({"id": 2, "heard": "two"})
+    traces.append({"id": 3, "heard": "three"})
+n, last = traces.write_failures()
+check("write failures are counted", n == 3 and last == "write a trace: PermissionError", f"{n} {last}")
+check("the first one is shown in Activity with its exception type", len(told) == 1 and "PermissionError" in told[0] and "1 so far" in told[0], str(told))
+check("the repeats are rate limited (one line for three failures)", len(told) == 1, str(told))
+traces.WRITE_FAILURES["said"] = 0.0
+real_write = Path.write_text
+traces.append({"id": 77, "heard": "seventy-seven", "ok": True})
+
+
+def deny_write(self, *a, **k):
+    if self.name == "traces.jsonl":
+        raise OSError(28, "No space left on device")
+    return real_write(self, *a, **k)
+
+
+with mock.patch.object(Path, "write_text", deny_write):
+    done = traces.mark_corrected(77)
+check("a failed correction returns False and is counted", done is False and traces.write_failures()[0] == 4 and "mark a trace as corrected" in traces.write_failures()[1], str(traces.write_failures()))
+check("a failed correction says so once more after the quiet time", len(told) == 2, str(told))
+from jarvis import doctor  # noqa: E402
+row = doctor.check_traces()
+check("the doctor shows the counter", row["status"] == "warn" and "4" in row["detail"], str(row))
+traces.WRITE_FAILURES.update(count=0, last="")
+check("and is quiet when nothing failed", doctor.check_traces()["status"] == "pass")
 sys.exit(1 if bad else 0)

@@ -7,7 +7,6 @@ import time
 import wave
 
 import numpy as np
-import requests
 
 from ..core import config, lang
 from ..core.http import ThreadSession

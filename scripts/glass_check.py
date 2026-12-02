@@ -226,6 +226,53 @@ g.run_feature(features.Feature("x", "Gone", "", features.TOOL, ("unavailable",),
 check("an unavailable entry shows its reason", g.problem.isVisible() and g.problem.text() == "not built yet")
 g.problem.hide()
 
+# a reply that both the saved thread and the event bus deliver is shown once, whichever of them the window hears first
+for order in ("thread listener first", "window listener first"):
+    if threads.on_event in events.listeners:
+        events.listeners.remove(threads.on_event)
+    events.listeners.insert(0, threads.on_event) if order.startswith("thread") else events.listeners.append(threads.on_event)
+    for reply, streamed in ((f"Sure thing, {order}.", True), (f"The local model timed out after 30 s with no first word ({order}).", False)):
+        events.emit("you", f"dup test {order} {streamed}")
+        if streamed:
+            events.emit("stream", reply + " ")
+            events.emit("stream_end", "")
+        events.emit("jarvis", reply)
+        pump(0.3)
+        shown = [t for r, t in g.log if r == "jarvis" and t == reply]
+        check(f"one reply is one message in the log ({order}, {'streamed' if streamed else 'failure line'})", len(shown) == 1, str(g.log[-4:]))
+        check(f"and one widget ({order}, {'streamed' if streamed else 'failure line'})", [l.text() for l in g.labels].count(reply) == 1)
+events.listeners.remove(threads.on_event)
+
+# markdown: code blocks and lists are shown safely, each code block has a Copy button, plain replies are untouched
+from PyQt6.QtWidgets import QPushButton  # noqa: E402
+from jarvis.ui import markdown  # noqa: E402
+md_reply = ("Here is a loop:\n```python\nfor i in range(3):\n    print('<b>hi</b>', i)\n```\nThen:\n- first **step**\n- second `step`\n"
+            "1. one\n2. two\n<script>alert(1)</script> [link](http://x.test)\n```bash\nls -la\n```")
+events.emit("you", "show me code")
+events.emit("jarvis", md_reply)
+pump(0.3)
+label = g.labels[-1]
+frame = label.parentWidget()
+buttons = [b for b in frame.copybar.findChildren(QPushButton)]
+check("a reply with code is shown as rich text", label.textFormat() == Qt.TextFormat.RichText and "<pre" in label.text() and "<li>" in label.text())
+check("markup in a reply is escaped, never shown as markup", "&lt;script&gt;" in label.text() and "<script>" not in label.text() and "&lt;b&gt;hi&lt;/b&gt;" in label.text())
+check("links and images are not made", "<a " not in label.text() and "<img" not in label.text())
+check("bold and inline code are formatted", "<b>step</b>" in label.text() and "monospace" in label.text())
+check("each code block has a Copy button, shown", [b.text() for b in buttons] == ["Copy code 1", "Copy code 2"] and frame.copybar.isVisibleTo(g), str([b.text() for b in buttons]))
+copied = []
+with mock.patch.object(glass, "copy_text", lambda text: copied.append(text) or True):
+    buttons[0].click()
+    buttons[1].click()
+check("the button copies exactly that block", copied == ["for i in range(3):\n    print('<b>hi</b>', i)", "ls -la"], str(copied))
+check("the button says it copied", buttons[0].text() == "Copied")
+events.emit("you", "plain one")
+events.emit("jarvis", "Just a sentence, with a <b>tag</b> in it.")
+pump(0.3)
+plain = g.labels[-1]
+check("a plain reply stays plain text, tags and all", plain.textFormat() == Qt.TextFormat.PlainText and plain.text() == "Just a sentence, with a <b>tag</b> in it." and not plain.parentWidget().copybar.isVisibleTo(g))
+check("markdown detection: fences and list lines only", markdown.has_markdown("```x```") and markdown.has_markdown("- a") and markdown.has_markdown("2) b") and not markdown.has_markdown("a - b and 3.5 times"))
+check("an unclosed fence (still streaming) is shown as code", "<pre" in markdown.to_html("Start\n```py\nprint(1)"))
+
 # files dropped on the window
 from PyQt6.QtCore import QMimeData, QUrl  # noqa: E402
 from PyQt6.QtGui import QDropEvent  # noqa: E402

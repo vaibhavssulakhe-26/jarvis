@@ -107,9 +107,9 @@ line = lines[0] if lines else ""
 check("it has the prompt tokens", "prompt 42 tokens" in line, line)
 check("it has the time to the first word", "first word 0." in line or "first word 1." in line, line)
 check("and warm or cold", "(warm)" in line, line)
-check("it says no window throttled (there is no animation to throttle any more)", "UI throttled no" in line, line)
+check("it carries no word about a throttled window (there is no animation to throttle any more)", "throttl" not in line, line)
 check("it is a plain line the window does not take for a fault", not any(w in line.lower() for w in ("error", "failed", "stopped")))
-check("the same facts are kept for the doctor", local.LAST.get("turn", {}).get("throttled") is False and local.LAST["turn"]["total"] > 1)
+check("the same facts are kept for the doctor", "throttled" not in local.LAST.get("turn", {}) and local.LAST["turn"]["total"] > 1)
 
 # a turn with no window to throttle
 sh2_listeners = list(local.listeners)
@@ -117,7 +117,7 @@ local.listeners.clear()
 log.clear()
 brain._try_ollama([{"role": "user", "content": "hello"}], 100, False)
 line2 = next((v for k, v in log if k == "sys" and v.startswith("local model turn")), "")
-check("with no window listening the line says not throttled", "UI throttled no" in line2, line2)
+check("with no window listening the line is the same plain line", line2.startswith("local model turn: prompt") and "throttl" not in line2, line2)
 local.listeners.extend(sh2_listeners)
 
 # a failed turn also gets its line, and the throttle is lifted afterwards
@@ -127,7 +127,7 @@ local._use["url"] = srv.url
 log.clear()
 res = brain._try_ollama([{"role": "user", "content": "hi"}], 100, False)
 fail_line = next((v for k, v in log if k == "sys" and v.startswith("local model turn")), "")
-check("a failed turn is logged with its kind", res[0] is None and "no answer after" in fail_line and "(missing)" in fail_line and "UI throttled" in fail_line, fail_line)
+check("a failed turn is logged with its kind", res[0] is None and "no answer after" in fail_line and "(missing)" in fail_line and "throttl" not in fail_line, fail_line)
 check("and it is free again after a failure", until(lambda: not local.generating(), 2))
 srv.stop()
 srv = fake_ollama.start(first_delay=3.0)

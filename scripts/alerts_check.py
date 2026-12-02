@@ -79,7 +79,7 @@ check("a good routine writes none", ok and alerts.count() == 1)
 
 # the runner loop itself
 with mock.patch.object(routines, "run_due", side_effect=RuntimeError("loop broke")), mock.patch.object(runner, "run_due", side_effect=RuntimeError("loop broke")):
-    import threading
+    import threading  # noqa: F401
     import time as _t
     real_sleep = _t.sleep
     calls = []

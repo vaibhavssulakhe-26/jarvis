@@ -4,7 +4,7 @@ import os
 import sys
 import tempfile
 import time
-from datetime import date, datetime
+from datetime import timedelta
 from pathlib import Path
 from unittest import mock
 
@@ -18,6 +18,13 @@ from jarvis.actions import tools  # noqa: E402,F401
 from jarvis.actions import focus_tools, study  # noqa: E402
 from jarvis.core import main, state  # noqa: E402
 from jarvis.scheduling import pomodoro  # noqa: E402
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from fakes import clock  # noqa: E402
+
+NOW = clock.WHEN        # study days, the good morning line and the quick note stamp read this, not the real clock
+TODAY = NOW.date()
+clock.freeze([study, focus_tools])
 
 bad = []
 
@@ -55,7 +62,7 @@ with mock.patch.object(pomodoro.time, "time", lambda: t0 + 600):
 done = pomodoro.tick(speak, now=t0 + 1501)
 check("the end of focus is spoken once", done == "focus" and len(spoken) == 1 and "Focus session done" in spoken[0], str(spoken))
 check("and the timer is cleared with the hold on reminders", pomodoro.status() is None and float(state.get("focus_until")) == 0.0)
-check("25 minutes were credited to study", study.load()["days"][date.today().isoformat()]["study_min"] == 25)
+check("25 minutes were credited to study", study.load()["days"][TODAY.isoformat()]["study_min"] == 25)
 check("tick after the end does not repeat", pomodoro.tick(speak, now=t0 + 1600) is None and len(spoken) == 1)
 
 out = T["start_break"]["fn"]({})
@@ -63,7 +70,7 @@ check("break defaults to five minutes", "5 minutes" in out and pomodoro.status()
 check("a break does not hold reminders", float(state.get("focus_until")) == 0.0)
 b0 = pomodoro.status()["started"]
 pomodoro.tick(speak, now=b0 + 301)
-check("the end of the break is spoken and not credited", "Break over" in spoken[-1] and study.load()["days"][date.today().isoformat()]["study_min"] == 25)
+check("the end of the break is spoken and not credited", "Break over" in spoken[-1] and study.load()["days"][TODAY.isoformat()]["study_min"] == 25)
 
 pomodoro.start("focus", 25)
 f0 = pomodoro.status()["started"]
@@ -71,7 +78,7 @@ out = None
 with mock.patch.object(pomodoro.time, "time", lambda: f0 + 12 * 60 + 5):
     out = T["stop_focus"]["fn"]({})
 check("stop focus logs the minutes done so far", "12 minutes" in out, out)
-check("the timer is gone after stop", pomodoro.status() is None and study.load()["days"][date.today().isoformat()]["study_min"] == 37)
+check("the timer is gone after stop", pomodoro.status() is None and study.load()["days"][TODAY.isoformat()]["study_min"] == 37)
 pomodoro.start("focus", 25)
 out = T["stop_focus"]["fn"]({})
 check("stopping at once logs nothing", out == "Focus stopped.", out)
@@ -101,11 +108,11 @@ with mock.patch.object(platform_linux, "_dbus_call", side_effect=RuntimeError("n
 reminders_today = ["call mom at 5:00 PM"]
 with mock.patch.object(focus_tools, "_today_reminders", lambda: reminders_today):
     out = T["good_morning"]["fn"]({})
-check("good morning gives the date and the reminder", datetime.now().strftime("%A") in out and "call mom" in out, out)
+check("good morning gives the date and the reminder", NOW.strftime("%A") in out and "call mom" in out, out)
 (scratch / "roadmap.md").write_text("- [x] Python\n- [ ] Binary trees\n")
 data = study.load()
 for i in range(1, 4):
-    data["days"][(date.today() - __import__("datetime").timedelta(days=i)).isoformat()] = {"study_min": 30}
+    data["days"][(TODAY - timedelta(days=i)).isoformat()] = {"study_min": 30}
 study.save(data)
 with mock.patch.object(focus_tools, "_today_reminders", lambda: ["a", "b", "c"]):
     out = T["good_morning"]["fn"]({})
@@ -126,7 +133,7 @@ with mock.patch.object(focus_tools.rag, "update_if_changed", lambda: (0, 0)):
     check("quick note says noted", T["quick_note"]["fn"]({"text": "buy a USB cable"}) == "Noted.")
     T["quick_note"]["fn"]({"text": "ask about\nthe lab"})
 lines = (notes_dir / "inbox.md").read_text().splitlines()
-check("notes are appended with a timestamp", lines[0] == "# Inbox" and lines[2].startswith("- [20") and lines[2].endswith("] buy a USB cable"), str(lines))
+check("notes are appended with a timestamp", lines[0] == "# Inbox" and lines[2].startswith(f"- [{NOW:%Y-%m-%d %H:%M}] ") and lines[2].endswith("] buy a USB cable"), str(lines))
 check("a note stays on one line", lines[3].endswith("ask about the lab") and len(lines) == 4)
 try:
     T["quick_note"]["fn"]({"text": "  "})

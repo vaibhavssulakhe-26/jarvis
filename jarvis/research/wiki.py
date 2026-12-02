@@ -9,6 +9,7 @@ from pathlib import Path
 from ..actions.tools import ToolError, tool
 from ..brain import brain
 from ..core import config
+from ..core.errors import swallowed
 
 TOP = 3
 PASSAGE_CHARS = 700
@@ -67,14 +68,14 @@ class ZimPack:
         try:
             from libzim.suggestion import SuggestionSearcher
             paths += list(SuggestionSearcher(self.zim).suggest(query).getResults(0, n))
-        except Exception:
-            pass
+        except Exception as exc:
+            swallowed("research.wiki.search", exc)
         if len(paths) < n and self.zim.has_fulltext_index:
             try:
                 from libzim.search import Query, Searcher
                 paths += [p for p in Searcher(self.zim).search(Query().set_query(query)).getResults(0, n) if p not in paths]
-            except Exception:
-                pass
+            except Exception as exc:
+                swallowed("research.wiki.search", exc)
         out = []
         for p in paths[:n]:
             try:
@@ -82,7 +83,8 @@ class ZimPack:
                 if entry.is_redirect:
                     entry = entry.get_redirect_entry()
                 out.append((entry.title, bytes(entry.get_item().content).decode("utf-8", "replace")))
-            except Exception:
+            except Exception as exc:
+                swallowed("research.wiki.search", exc)
                 continue
         return out
 

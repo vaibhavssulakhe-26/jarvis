@@ -1,21 +1,23 @@
-faster-whisper
-sounddevice
-numpy
-requests
-dateparser
-piper-tts
-onnxruntime
-scipy            # used by openwakeword
-scikit-learn    # used by openwakeword (installed with --no-deps)
-tqdm            # used by openwakeword
-PyQt6
-ddgs
-yt-dlp
-evdev; sys_platform == "linux"
-pynput; sys_platform == "darwin"
-psutil
-pdfminer.six
-python-docx
+# Versions are the ones the checks run against (Python 3.14 in the development venv). requirements.lock lists every installed package, including
+# what these pull in. Change a pin together with a run of scripts/ci_run.sh.
+faster-whisper==1.2.1
+sounddevice==0.5.6
+numpy==2.5.4
+requests==2.34.2
+dateparser==1.5.0
+piper-tts==1.8.0
+onnxruntime==1.31.1
+scipy==1.18.1           # used by openwakeword
+scikit-learn==1.9.1     # used by openwakeword
+tqdm==4.70.1            # used by openwakeword
+PyQt6==6.12.0
+ddgs==9.16.1
+yt-dlp==2026.10.26
+evdev==2.0.0; sys_platform == "linux"
+pynput; sys_platform == "darwin"          # macOS only: not installed in the development venv, so not pinned
+psutil==7.2.2
+pdfminer.six==20260107
+python-docx                               # not installed in the development venv, so not pinned
 trafilatura==2.3.1
-openwakeword==0.3.0  # install with: pip install --no-deps openwakeword==0.3.0
-playwright
+playwright==1.65.0
+# openwakeword==0.3.0 is NOT listed here: it must be installed with `pip install --no-deps openwakeword==0.3.0` (setup.py, scripts/install.sh and CI do).

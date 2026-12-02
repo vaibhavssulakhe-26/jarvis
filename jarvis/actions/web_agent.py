@@ -14,6 +14,7 @@ from ..core.errors import ToolError
 from ..voice import voice
 from . import browser, events
 from .tools import tool
+from ..core.errors import swallowed
 
 STEP_TOKENS = 220
 PLAN_TOKENS = 380
@@ -79,8 +80,8 @@ def start_hotkey():
     def run():
         try:
             platform.listen_key(name, abort, lambda: None)
-        except Exception:
-            pass
+        except Exception as exc:
+            swallowed("actions.web_agent.run", exc)
     t = threading.Thread(target=run, daemon=True)
     t.start()
     return t
@@ -264,8 +265,8 @@ def act(action, goal):
                     pg.keyboard.press("Enter")
                     try:
                         pg.wait_for_load_state("domcontentloaded", timeout=6000)
-                    except Exception:
-                        pass
+                    except Exception as exc:
+                        swallowed("actions.web_agent.press", exc)
                     browser._guard(pg)
                     return True
                 return False

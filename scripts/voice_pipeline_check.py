@@ -6,7 +6,7 @@ import json
 import os
 import sys
 import tempfile
-import threading
+import threading  # noqa: F401
 import time
 from pathlib import Path
 from unittest import mock
@@ -26,8 +26,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from jarvis.voice import ears as _ears  # noqa: E402,F401  (imported before Popen is faked: sounddevice looks up PortAudio with it)
 from jarvis import doctor  # noqa: E402
 from jarvis.actions import events, stats  # noqa: E402
-from jarvis.brain import advanced, brain, local  # noqa: E402
-from jarvis.core import config, persona, profile  # noqa: E402
+from jarvis.brain import advanced, brain, local  # noqa: E402,F401
+from jarvis.core import config, persona, profile  # noqa: E402,F401
 from jarvis.voice import echo, speech, stream, tts, voice, voices  # noqa: E402
 
 bad = []

@@ -12,6 +12,7 @@ from urllib.parse import urlsplit, urlunsplit
 import requests
 
 from ..core import config, lang, persona, profile
+from ..core.errors import swallowed
 
 DEFAULT_URL = "http://localhost:11434"
 CONNECT_SECONDS = 3
@@ -197,12 +198,12 @@ def abort(response):
     try:
         sock = response.raw._connection.sock
         sock.shutdown(socket.SHUT_RDWR)
-    except Exception:
-        pass
+    except Exception as exc:
+        swallowed("brain.local.abort", exc)
     try:
         response.close()
-    except Exception:
-        pass
+    except Exception as exc:
+        swallowed("brain.local.abort", exc)
 
 
 def stream_chat(body, model, warm, on_delta=None, deadline=None):
@@ -358,8 +359,8 @@ def _tell(on):
     for fn in list(listeners):
         try:
             fn(on)
-        except Exception:
-            pass
+        except Exception as exc:
+            swallowed("brain.local._tell", exc)
 
 
 class Generation:
@@ -382,10 +383,6 @@ class Generation:
             _tell(False)
         return False
 
-    def throttled(self):
-        """Whether a window really dropped to low power during this call (it stamps state['ui_throttled_at'] when it does)."""
-        return state.get("ui_throttled_at", 0.0) >= self.t0
-
 
 TURN_KEEP = 10
 
@@ -395,17 +392,16 @@ def _turns_path():
 
 
 def recent_turns():
-    """The last 10 local turns, oldest first: {first (seconds to the first word, or None when none came), total, prompt, throttled, at}. Counts only, no text."""
+    """The last 10 local turns, oldest first: {first (seconds to the first word, or None when none came), total, prompt, at}. Counts only, no text."""
     from ..core import jsonfile
     rows = jsonfile.read(_turns_path(), [], list)
     return [r for r in rows if isinstance(r, dict)][-TURN_KEEP:]
 
 
-def record_turn(first, total, prompt, throttled):
+def record_turn(first, total, prompt):
     from ..core import jsonfile
     rows = recent_turns()
-    rows.append({"first": None if first is None else round(float(first), 2), "total": round(float(total), 2), "prompt": int(prompt),
-                 "throttled": bool(throttled), "at": int(time.time())})
+    rows.append({"first": None if first is None else round(float(first), 2), "total": round(float(total), 2), "prompt": int(prompt), "at": int(time.time())})
     try:
         jsonfile.write(_turns_path(), rows[-TURN_KEEP:])
     except OSError:
@@ -420,7 +416,7 @@ def average_first_word():
 
 
 def log_turn(prompt_tokens, gen, meta=None, err=None):
-    """One Activity line per local turn: prompt tokens, time to the first word, total time and whether the UI was throttled. It uses no word the
+    """One Activity line per local turn: prompt tokens, time to the first word and total time. It uses no word the
     window treats as a fault, so a slow turn does not turn the globe red."""
     from ..actions import events
     seconds = time.time() - gen.t0
@@ -431,10 +427,9 @@ def log_turn(prompt_tokens, gen, meta=None, err=None):
     else:
         prompt = f"prompt about {prompt_tokens} tokens"
         first = f"no answer after {seconds:.1f} s ({err.kind})" if err else f"no answer after {seconds:.1f} s"
-    ui = "UI throttled yes (15 fps, no particles, cursor effects paused)" if gen.throttled() else "UI throttled no"
-    line = f"local model turn: {prompt}, {first}, total {seconds:.1f} s, {ui}"
+    line = f"local model turn: {prompt}, {first}, total {seconds:.1f} s"
     print("  (" + line + ")")
     events.emit("sys", line)
-    record_turn((meta or {}).get("first_token") if meta else None, seconds, (meta or {}).get("prompt_eval_count") or prompt_tokens, gen.throttled())
-    LAST["turn"] = {"prompt": prompt_tokens, "first": (meta or {}).get("first_token"), "total": round(seconds, 2), "throttled": gen.throttled()}
+    record_turn((meta or {}).get("first_token") if meta else None, seconds, (meta or {}).get("prompt_eval_count") or prompt_tokens)
+    LAST["turn"] = {"prompt": prompt_tokens, "first": (meta or {}).get("first_token"), "total": round(seconds, 2)}
     return line

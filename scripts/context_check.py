@@ -21,7 +21,7 @@ import trimesh  # noqa: E402
 
 from scripts.fakes import fake_handctl  # noqa: E402
 from jarvis import holo, platform  # noqa: E402
-from jarvis.actions import capabilities, modeler, tools  # noqa: E402
+from jarvis.actions import capabilities, modeler, tools  # noqa: E402,F401
 from jarvis.brain import brain  # noqa: E402
 from jarvis.core import main as core, refs  # noqa: E402
 from jarvis.voice import voice  # noqa: E402

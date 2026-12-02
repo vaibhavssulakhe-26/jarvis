@@ -5,7 +5,7 @@ import os
 import sys
 import tempfile
 import time
-from datetime import datetime
+from datetime import datetime  # noqa: F401
 from email.utils import formatdate
 from pathlib import Path
 from unittest import mock

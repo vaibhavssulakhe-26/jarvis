@@ -4,6 +4,7 @@ import re
 import time
 
 from . import config, jsonfile, presets, profile
+from .errors import swallowed
 
 LEVELS = {"normal": "Normal", "humorous": "Humorous", "sarcastic": "Sarcastic-friendly"}
 DEFAULT_LEVEL = "sarcastic"
@@ -71,8 +72,8 @@ def save(humour=None, cloud=None, preset=None, ack=None):
     for fn in list(listeners):
         try:
             fn(cur)
-        except Exception:
-            pass
+        except Exception as exc:
+            swallowed("core.persona.save", exc)
     return cur
 
 

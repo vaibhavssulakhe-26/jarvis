@@ -63,7 +63,7 @@ imports `tools` for the decorator, and `tools` imports each module to fill the r
 
 ## Checks
 
-`scripts/all_checks.sh` runs 59 `*_check.py` scripts, each in its own empty data, runtime and workspace folders. None needs a microphone or an account.
+`scripts/all_checks.sh` runs every `*_check.py` script (77 now), each in its own empty data, runtime and workspace folders. None needs a microphone or an account.
 
 ## Audit findings (v4 phase 1)
 
@@ -81,15 +81,14 @@ Verified by import graph, `vulture`, `ruff --select F`, and a word search over c
 - Qt overrides (`dragEnterEvent`, `dropEvent`, `sizeHint`, `mousePressEvent`) look unused to `vulture` and are called by Qt.
 - `scheduling/digest.py` is still used by the daemon, briefing and focus tools.
 
-**Open, not changed in this phase:**
-- Research follow-ups ("open the third result") read `brain.NOTES`, which only `build_system` put in front of a model. The agent path never does, so those
-  follow-ups have no data. Fix: add the `<web_data>` block to `agent.system_text`.
-- Error handling: 111 `except Exception` and 21 handlers that do nothing (`pass` or `continue`). Most are around optional hardware or UI; they should log
-  `type(e).__name__` at least.
-- `brain.py` is 1290 lines and mixes provider calls, rate budgets, prompts and health tracking. Splitting it into `providers/`, `budget`, `prompts` is the
-  next structural step; it touches every check, so it needs its own phase.
-- 14 `ruff F` findings remain (unused locals in `focus_tools`, `companion`, `digest`, `widgets`; a shadowed `guard` in `main`; `notes` redefined in `tools`).
+**Open, not changed in this phase** (as of stage E):
+- Error handling: the broad `except Exception` handlers that did nothing now call `errors.swallowed(where, exc)` (type name, once a minute per place, counted in the doctor's
+  "handled errors" line). 44 handlers that catch one narrow, expected error (`OSError`, `ValueError`, a request error) and carry on are still silent.
+- `brain.py` is 1,733 lines and mixes provider calls, rate budgets, prompts and health tracking. Splitting it into `providers/`, `budget`, `prompts` is the next structural
+  step; it touches every check, so it needs its own phase.
 - Two private helpers named `_public` (`monitor.py`, `research.py`) look alike but differ.
+- Fixed in stage E: research follow-ups read `brain.NOTES` through `<web_data>` in the agent's system text and in the local plan; the ruff F findings (including a real one: `draft_text`
+  saving to notes called `actions.notes.save`, which does not exist, because `from . import notes` shadowed the memory module).
 
 ## UI v5
 

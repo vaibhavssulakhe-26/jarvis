@@ -314,6 +314,7 @@ def say(text, skip=0, limit=None, cloud=False, gen=None):
     `skip` sentences were already spoken (see stream.Streamer); `limit` is how many sentences may be spoken in all; the rest can be had by saying more.
     `cloud` says the line is plain conversation that the cloud voice may speak; `gen` drops the speech (not the text) after a barge-in."""
     full = isinstance(text, speech.Full)
+    said = str(getattr(text, "spoken", "") or "").strip()
     text = str(text).strip()
     if not text:
         return
@@ -325,6 +326,8 @@ def say(text, skip=0, limit=None, cloud=False, gen=None):
     MORE.clear()
     print(f"  {text}")
     events.emit("jarvis", text)
+    if said:
+        text = said
     if lang.script(text) == "kn" and voices.for_language("kn") is None:
         _no_kannada(text)
         return

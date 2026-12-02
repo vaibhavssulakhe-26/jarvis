@@ -4,6 +4,7 @@ change together. Nothing said in conversation reaches this file; only the Settin
 import re
 
 from . import config, jsonfile
+from .errors import swallowed
 
 KEYS = ("full_name", "preferred_name", "nickname", "preferences", "personality")
 NAME_MAX = 60
@@ -64,8 +65,8 @@ def save(full_name=None, preferred_name=None, nickname=None, preferences=None, p
     for fn in list(listeners):
         try:
             fn(cur)
-        except Exception:
-            pass
+        except Exception as exc:
+            swallowed("core.profile.save", exc)
     return cur
 
 

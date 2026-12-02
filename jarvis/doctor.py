@@ -3,6 +3,7 @@ Keys are only ever reported as set or not set."""
 import shutil
 import sys
 import time
+import traceback
 from pathlib import Path
 
 import requests
@@ -240,6 +241,51 @@ def check_advanced():
     return item("advanced (cloud)", PASS, f"{advanced.used()} of {advanced.daily()} calls used today")
 
 
+def check_traces():
+    from . import traces
+    n, last = traces.write_failures()
+    if n:
+        return item("trace log", WARN, f"{n} trace write{'s' if n != 1 else ''} failed this session (last: {last})", f"Make sure {config.DATA} is writable and the disk is not full")
+    return item("trace log", PASS, "writing normally")
+
+
+def check_handled():
+    from .core import errors
+    counts = errors.counts()
+    if not counts:
+        return item("handled errors", PASS, "none this session")
+    worst = max(counts, key=counts.get)
+    return item("handled errors", PASS, f"{sum(counts.values())} carried on from {len(counts)} places (most: {worst} x{counts[worst]})")
+
+
+def check_systemd():
+    """The units in systemd/ must name an interpreter that exists in this checkout, and systemd-analyze, when installed, must accept them."""
+    import subprocess
+    units = sorted((Path(__file__).resolve().parent.parent / "systemd").glob("*.service"))
+    if not units:
+        return item("systemd units", PASS, "none in this checkout")
+    problems = []
+    root = Path(__file__).resolve().parent.parent
+    for unit in units:
+        for line in unit.read_text(encoding="utf-8").splitlines():
+            if line.startswith("ExecStart="):
+                exe = line.split("=", 1)[1].split()[0].replace("%h", str(Path.home()))
+                if not Path(exe).exists():
+                    problems.append(f"{unit.name}: {exe} does not exist")
+    analyze = shutil.which("systemd-analyze")
+    if analyze:
+        try:
+            out = subprocess.run([analyze, "--user", "verify", *[str(u) for u in units]], capture_output=True, text=True, timeout=30, cwd=root)
+            for text in (out.stdout + out.stderr).splitlines():
+                if text.strip() and "ExecStart" not in text:
+                    problems.append(text.strip()[:120])
+        except (OSError, subprocess.SubprocessError) as e:
+            problems.append(f"systemd-analyze could not run ({type(e).__name__})")
+    if problems:
+        return item("systemd units", WARN, "; ".join(problems[:3]), "Fix the ExecStart path in systemd/*.service, then run systemd-analyze --user verify systemd/*.service")
+    return item("systemd units", PASS, f"{len(units)} unit{'s' if len(units) != 1 else ''} verified" if analyze else f"{len(units)} unit paths exist (systemd-analyze is not installed)")
+
+
 def run(level=None, skip_mic=False):
     """The full list of results. `level` replaces the microphone level reader (used by the checks)."""
     results = []
@@ -266,12 +312,41 @@ def run(level=None, skip_mic=False):
         check_venv,
         check_env_file,
         check_numbers,
+        check_traces,
+        check_handled,
+        check_systemd,
     ):
         try:
             results.append(make())
         except Exception as e:
-            results.append(item("check", WARN, f"could not run ({type(e).__name__})"))
+            name = getattr(make, "__name__", "") if getattr(make, "__name__", "") != "<lambda>" else ""
+            name = (name or "check").removeprefix("check_").replace("_", " ")
+            results.append(item(name, WARN, f"could not run ({type(e).__name__}); details in {DEBUG_FILE}", "Run python -m jarvis.doctor again and read the debug file"))
+            _debug.append((name, traceback.format_exc()))
     return results
+
+
+DEBUG_FILE = "doctor-debug.txt in the data folder"
+_debug = []
+
+
+def write_debug(path=None):
+    """Write the full tracebacks of checks that could not run to a file (the paths in them are this checkout's own, nothing from .env). Returns the path or None."""
+    if not _debug:
+        return None
+    from . import redact
+    target = Path(path) if path else config.DATA / "doctor-debug.txt"
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text("\n\n".join(f"== {name}\n{redact.mask(text)}" for name, text in _debug) + "\n", encoding="utf-8")
+    except OSError:
+        return None
+    return target
+
+
+def exit_code(results, strict=False):
+    """0 when nothing failed; with `strict`, a warning counts as a failure too."""
+    return 1 if any(r["status"] == FAIL or (strict and r["status"] == WARN) for r in results) else 0
 
 
 def format_line(r):
@@ -348,4 +423,7 @@ if __name__ == "__main__":
     out = run()
     print(report(out))
     print(f"\n{summary(out)} ({time.time() - started:.1f}s)")
-    sys.exit(1 if any(r["status"] == FAIL for r in out) else 0)
+    written = write_debug()
+    if written:
+        print(f"Checks that could not run: the details are in {written}")
+    sys.exit(exit_code(out, strict="--strict" in sys.argv))

@@ -25,6 +25,7 @@ SYSTEM = ("You are {name}, a voice assistant on the user's Linux laptop. Replies
           "Never say you did something unless a tool result says so. Ask at most one clarifying question, and only when a needed detail is missing. "
           "Fix obvious speech-recognition mishearings. Never name AI products or companies. "
           "When the user only asks whether you can do something, answer yes or no from your tools and the self block; do not run the tool.")
+WEB_CHARS = 1200
 ASKED = "You just asked the user a question. Do not ask another one: use sensible defaults."
 
 
@@ -44,7 +45,11 @@ def system_text(names, text):
     if voice.LAST[0].rstrip().endswith("?"):
         parts.append(ASKED)
     known = brain.memory.context(text)[:brain.MEMORY_CHARS]
-    return "\n\n".join(p for p in parts + [known] if p)
+    return "\n\n".join(p for p in parts + [known, web_data()] if p)
+
+
+def web_data():
+    return brain.web_notes(WEB_CHARS)
 
 
 def failure_sentence(name, why):

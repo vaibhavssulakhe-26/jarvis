@@ -28,7 +28,7 @@ import trimesh  # noqa: E402
 
 from scripts.fakes import fake_handctl  # noqa: E402
 from jarvis import doctor, holo, telegram  # noqa: E402
-from jarvis.actions import modeler, tools  # noqa: E402
+from jarvis.actions import modeler, tools  # noqa: E402,F401
 from jarvis.brain import brain  # noqa: E402
 from jarvis.core import main as core  # noqa: E402
 from jarvis.voice import voice  # noqa: E402
@@ -355,7 +355,10 @@ t0 = time.time()
 holo.start()
 check("a viewer that takes a few seconds is waited for (up to 20 s)", holo.running() and holo.START_WAIT == 20 and time.time() - t0 >= 2.0, time.time() - t0)
 holo.stop()
-holo.call("close") if holo.running() else None
+try:
+    holo.call("close") if holo.running() else None
+except tools.ToolError:
+    pass        # the viewer went away between running() and the call; that is what stop() was for
 silent = tmp / "handctl-silent"
 fake_handctl.make(silent, viewer="silent")
 os.environ["HANDCTL_DIR"] = str(silent)

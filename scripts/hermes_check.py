@@ -20,7 +20,7 @@ sys.path.insert(0, str(root))
 
 from jarvis import traces  # noqa: E402
 from jarvis.brain import advanced, brain, hermes  # noqa: E402
-from jarvis.core import config  # noqa: E402
+from jarvis.core import config  # noqa: E402,F401
 
 bad = []
 

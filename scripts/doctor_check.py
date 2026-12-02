@@ -122,4 +122,30 @@ os.environ.pop("BRAIN")
 out = subprocess.run([sys.executable, "-m", "jarvis.doctor"], cwd=root, capture_output=True, text=True, env={**os.environ})
 check("python -m jarvis.doctor prints a line per item", out.stdout.count("\n") >= 12 and ("pass" in out.stdout), out.stdout[-300:] + out.stderr[-300:])
 check("and prints no key", "gsk_SECRET" not in out.stdout and "SECRET_APP_PASSWORD" not in out.stdout)
+
+# --strict, a check that cannot run, and the debug file
+ok_rows = [doctor.item("a", "pass", "fine"), doctor.item("b", "warn", "careful", "do this")]
+check("a warning alone exits 0", doctor.exit_code(ok_rows) == 0)
+check("a warning exits 1 with --strict", doctor.exit_code(ok_rows, strict=True) == 1)
+check("a failure exits 1 either way", doctor.exit_code([doctor.item("c", "fail", "bad")]) == 1 and doctor.exit_code([doctor.item("c", "fail", "bad")], strict=True) == 1)
+check("all green exits 0 even with --strict", doctor.exit_code([doctor.item("a", "pass", "fine")], strict=True) == 0)
+
+
+def boom():
+    raise RuntimeError("secret text that must not be spoken, gsk_SHOULD_NOT_APPEAR_1234567890")
+
+
+doctor._debug.clear()
+with mock.patch.object(doctor, "check_telegram", boom):
+    rows = doctor.run(level=lambda: 0.05, skip_mic=True)
+broken = [r for r in rows if "could not run" in r["detail"]]
+check("a check that cannot run keeps its own name", len(broken) == 1 and broken[0]["name"] == "boom", str(broken))
+check("the line gives the exception type, never its text", bool(broken) and "RuntimeError" in broken[0]["detail"] and "secret text" not in broken[0]["detail"])
+dbg = doctor.write_debug(tmp / "dbg" / "doctor-debug.txt")
+text = dbg.read_text(encoding="utf-8") if dbg else ""
+check("the traceback goes to a debug file", dbg is not None and "RuntimeError" in text and "Traceback" in text)
+check("and no key is in it", "gsk_SHOULD_NOT_APPEAR" not in text and "gsk_SECRET_VALUE" not in text)
+rc = subprocess.run([sys.executable, "-m", "jarvis.doctor", "--strict"], cwd=root, capture_output=True, text=True, timeout=120,
+                    env={**os.environ, "JARVIS_NO_ENV": "1", "PATH": os.environ.get("PATH", "")}).returncode
+check("the command line accepts --strict", rc in (0, 1))
 sys.exit(1 if bad else 0)

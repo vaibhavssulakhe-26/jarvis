@@ -5,21 +5,23 @@ pill quits Jarvis.
 
 While the window is hidden nothing in it is touched: events only update the model (the conversation log and the records the pages read), and the
 widgets are brought up to date when it is shown. Updating a hidden widget makes the accessibility bridge complain about an invalid interface."""
+import re
 import threading
 import time
 
 from PyQt6.QtCore import QRectF, Qt, QTimer
 from PyQt6.QtGui import QColor, QKeySequence, QPainter, QShortcut
-from PyQt6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QPushButton, QScrollArea, QSizeGrip, QStackedWidget,
+from PyQt6.QtWidgets import (QApplication, QFrame, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QPushButton, QScrollArea, QSizeGrip, QStackedWidget,
                              QToolButton, QVBoxLayout, QWidget)
 
 from .. import alerts, features
 from ..actions import attach, events, mpvctl
 from ..core import config, lang, state
 from ..memory import threads
-from . import design, privacy, status
+from . import design, markdown, privacy, status
 from .pages.common import ConfirmBar, Ctx
 from .shared import Bridge, Entry, Handle, ReplyState, announce, dispatch, first_available, mode_label, mode_text, modes_for, step_mode
+from ..core.errors import swallowed
 
 POLL_MS, POLL_LOW_MS = 500, 1000
 PAGE_MS = 2000
@@ -114,6 +116,23 @@ class MenuItem(QPushButton):
             self.nav(self, -1 if ev.key() == Qt.Key.Key_Up else 1)
         else:
             super().keyPressEvent(ev)
+
+
+def copy_text(text):
+    """Put text on the clipboard through the platform layer, else Qt's own clipboard. True when one of them took it."""
+    try:
+        from .. import platform
+        platform.clipboard_write(text)
+        return True
+    except Exception:
+        try:
+            QApplication.clipboard().setText(text)
+            return True
+        except Exception:
+            return False
+
+
+COUNT_SUFFIX = re.compile(r"  \(\u00d7\d+\)$")
 
 
 class Glass(QWidget):
@@ -569,8 +588,8 @@ class Glass(QWidget):
     def slow_poll(self):
         try:
             self.items["Activity"].set_count(alerts.count())
-        except Exception:
-            pass
+        except Exception as exc:
+            swallowed("ui.glass.slow_poll", exc)
         self.show_gated()
         self.update_strip()
 
@@ -720,8 +739,9 @@ class Glass(QWidget):
         for i, (role, text) in enumerate(self.log):
             if i >= len(self.labels):
                 self.labels.append(self.new_label(role))
-            if self.labels[i].text() != text:
-                self.labels[i].setText(text)
+            if getattr(self.labels[i], "source", None) != text:
+                self.labels[i].source = text
+                self.show_message(self.labels[i], role, text)
                 if role == "jarvis" and i == self.current:
                     announce(self.labels[i], text)
         self.hello.setVisible(not self.log)
@@ -740,8 +760,43 @@ class Glass(QWidget):
         label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         label.setAccessibleName("You said" if role == "you" else "Jarvis said")
         lay.addWidget(label)
+        bar = QWidget()
+        QHBoxLayout(bar).setContentsMargins(0, 0, 0, 0)
+        bar.hide()
+        lay.addWidget(bar)
+        frame.copybar = bar
         self.flow.insertWidget(self.flow.count() - 1, frame)
         return label
+
+    def show_message(self, label, role, text):
+        """Plain text as plain text; a reply with a code block or a list as a safe rich view with one Copy button for each code block."""
+        bar = label.parentWidget().copybar
+        row = bar.layout()
+        while row.count():
+            item = row.takeAt(0)
+            if item.widget() is not None:
+                item.widget().deleteLater()
+        blocks = markdown.codes(text) if role == "jarvis" and markdown.has_markdown(text) else []
+        if role == "jarvis" and markdown.has_markdown(text):
+            label.setTextFormat(Qt.TextFormat.RichText)
+            label.setText(markdown.to_html(text))
+        else:
+            label.setTextFormat(Qt.TextFormat.PlainText)
+            label.setText(text)
+        for n, code in enumerate(blocks, 1):
+            button = QPushButton("Copy code" if len(blocks) == 1 else f"Copy code {n}")
+            button.setAccessibleName(button.text())
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
+            button.clicked.connect(lambda _=False, b=button, c=code: self.copy_code(b, c))
+            row.addWidget(button)
+        row.addStretch(1)
+        bar.setVisible(bool(blocks))
+
+    def copy_code(self, button, code):
+        label = button.text()
+        if copy_text(code):
+            button.setText("Copied")
+            QTimer.singleShot(1500, lambda: button.setText(label) if button.parent() is not None else None)
 
     def fill_list(self):
         self.convs.clear()
@@ -765,10 +820,14 @@ class Glass(QWidget):
             self.problem.setVisible(False) if self.isVisible() else None
             self.badge.setVisible(False) if self.isVisible() else None
         elif changed:
-            if self.current is None:
-                self.log.append(["jarvis", ""])
-                self.current = len(self.log) - 1
-            self.log[self.current][1] = privacy.show(self.rs.reply)
+            shown = privacy.show(self.rs.reply)
+            if self.current is None and self.log and self.log[-1][0] == "jarvis" and COUNT_SUFFIX.sub("", self.log[-1][1]) == shown:
+                self.current = len(self.log) - 1      # the saved thread already put this reply in the log; do not add it a second time
+            else:
+                if self.current is None:
+                    self.log.append(["jarvis", ""])
+                    self.current = len(self.log) - 1
+                self.log[self.current][1] = shown
         if len(self.log) > LOG_LIMIT:
             del self.log[:-LOG_LIMIT]
             self.rebuild = True

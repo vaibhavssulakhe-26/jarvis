@@ -5,6 +5,7 @@ from .. import alerts, tasks, timetable
 from ..routines import ical
 from . import events
 from .tools import ToolError, tool
+from ..core.errors import swallowed
 
 NUMBERS = {w: i for i, w in enumerate("zero one two three four five six seven eight nine ten".split())}
 
@@ -37,8 +38,8 @@ def today_schedule(args):
     if ical.configured():
         try:
             rows += [f"{e['time']} {e['title']}" for e in ical.day_events(today)]
-        except Exception:
-            pass
+        except Exception as exc:
+            swallowed("actions.planner_tools.today_schedule", exc)
     due = [d for d in timetable.deadlines() if d["date"] == today]
     if not rows and not due:
         return "Nothing scheduled today." if timetable.classes() or ical.configured() else "I have no timetable yet. Say add class, or edit data/timetable.md."

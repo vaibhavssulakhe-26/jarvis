@@ -3,7 +3,6 @@ import os
 import sys
 import tempfile
 import time
-from datetime import date, datetime, timedelta
 from pathlib import Path
 from unittest import mock
 
@@ -18,6 +17,12 @@ from jarvis.brain import brain  # noqa: E402
 from jarvis.core import main as core  # noqa: E402
 from jarvis.memory import notes  # noqa: E402
 from jarvis.scheduling import digest, monitor, reminders  # noqa: E402
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from fakes import clock  # noqa: E402
+
+NOW = clock.WHEN        # the briefing, the reminders and the "once a day" claim all read this, not the real clock
+clock.freeze([digest, reminders])
 
 results = []
 
@@ -55,14 +60,14 @@ def fake_get(url, **kw):
 PAGE = {"html": "<html><body><h1>Results</h1><p>Seats open</p><script>x=1</script></body></html>"}
 
 reminders._save([])
-reminders.add("submit the synopsis", datetime.now().replace(hour=23, minute=50) if datetime.now().hour < 23 else datetime.now() + timedelta(minutes=5))
+reminders.add("submit the synopsis", NOW.replace(hour=23, minute=50))
 notes.save("today", "finish DSA chapter 3", with_window=False)
 
 with mock.patch("requests.get", fake_get):
     text = digest.build()
     again = digest.weather_line()
 print(text)
-check("states the date with no greeting", text.startswith("It is") and "Good" not in text and f"{date.today():%A}" in text)
+check("states the date with no greeting", text.startswith("It is") and "Good" not in text and f"{NOW:%A}" in text)
 check("weather is included", "24 degrees" in text and "60 percent" in text)
 check("deadline reminder is flagged", "deadline: submit the synopsis" in text)
 check("today's note is included", "finish DSA chapter 3" in text)
@@ -78,14 +83,14 @@ digest._weather.update(t=0.0)
 import requests  # noqa: E402
 with mock.patch("requests.get", side_effect=requests.ConnectionError):
     check("weather fails soft", digest.weather_line() == "")
-    check("digest still builds offline", f"{date.today():%A}" in digest.build())
+    check("digest still builds offline", f"{NOW:%A}" in digest.build())
 
 spoken = []
 with mock.patch.object(digest, "build", return_value="the briefing"), mock.patch.object(digest, "due_now", return_value=True):
     first = digest.run(spoken.append)
     second = digest.run(spoken.append)
 check("runs once per day", first and not second and spoken == ["the briefing"])
-check("due after the set time, before 11", digest.due_now(datetime.now().replace(hour=8, minute=15)) and not digest.due_now(datetime.now().replace(hour=11, minute=5)) and not digest.due_now(datetime.now().replace(hour=6, minute=0)))
+check("due after the set time, before 11", digest.due_now(NOW.replace(hour=8, minute=15)) and not digest.due_now(NOW.replace(hour=11, minute=5)) and not digest.due_now(NOW.replace(hour=6, minute=0)))
 
 # monitor
 with mock.patch("requests.get", fake_get), mock.patch.object(monitor, "_public", return_value=True), \

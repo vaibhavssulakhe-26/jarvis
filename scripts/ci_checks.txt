@@ -69,3 +69,8 @@ voice_timeout_check
 preset_check
 features_check
 app_check
+groq_payload_check
+local_prompt_check
+failure_check
+systemd_check linux
+clock_check

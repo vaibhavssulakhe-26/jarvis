@@ -89,8 +89,6 @@ def mail_line():
 
 def build():
     now = datetime.now()
-    pet = config.PET_NAME or "there"
-    part = "morning" if now.hour < 12 else "afternoon" if now.hour < 17 else "evening"
     parts = [(0, f"It is {now:%A}, {now.day} {now:%B}.")]
     parts.append((3, weather_line()))
     mine = today_reminders()

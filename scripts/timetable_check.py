@@ -13,8 +13,8 @@ for k in ("GMAIL_ADDRESS", "GMAIL_APP_PASSWORD", "CALENDAR_ICS_URL", "BRAIN"):
     os.environ.pop(k, None)
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from jarvis import alerts, tasks, timetable  # noqa: E402
-from jarvis.actions import tools  # noqa: E402
+from jarvis import alerts, tasks, timetable  # noqa: E402,F401
+from jarvis.actions import tools  # noqa: E402,F401
 from jarvis.brain import brain  # noqa: E402
 from jarvis.core import main as core  # noqa: E402
 from jarvis.routines import morning, runner  # noqa: E402
