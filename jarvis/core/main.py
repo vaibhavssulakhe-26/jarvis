@@ -272,6 +272,8 @@ def _video_args(m):
 
 
 DIRECT = [
+    (re.compile(r"^(?:please )?(?:talk|speak|sound|be|get|go|voice)(?: more| a bit| a little)?(?: in a)? (calm|relaxed|upbeat|excited|happy|cheerful|stern|serious|strict|playful|cheeky|fun|normal|default|neutral)(?: mood| voice| tone)?$", re.I),
+     "set_mood", lambda m: {"mood": m.group(1).lower()}),
     (re.compile(r"^(?:please )?(?:activate|run|open|make|create|generate)?\s*higgsfield\b(.*)$", re.I), "higgsfield_job",
      lambda m: {"prompt": m.group(0)}),
     (re.compile(r"^(?:please )?ask (codex|grok|claude|opencode|hermes|ollama) to (.+)$", re.I), "ask_agent",

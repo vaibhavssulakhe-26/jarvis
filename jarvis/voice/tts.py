@@ -17,6 +17,7 @@ from .. import redact
 from ..actions import events
 from ..core import config, jsonfile, lang, persona, presets
 from ..core.http import ThreadSession
+from . import mood
 
 ENGINES = {"piper": "Piper (offline)", "gemini_tts": "Gemini TTS (cloud)"}
 DEFAULT_ENGINE = "piper"
@@ -147,7 +148,9 @@ def style(level=None):
     """The delivery instruction for the current humour level."""
     base = STYLES.get(level or persona.spoken_level(), STYLES["normal"])
     tone = presets.get()["tone"]
-    return f"{tone}; {base}" if tone else base
+    text = f"{tone}; {base}" if tone else base
+    feeling = mood.style_phrase(mood.active())
+    return f"{text}; {feeling}" if feeling else text
 
 
 def private(text):

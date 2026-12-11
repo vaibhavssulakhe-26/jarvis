@@ -14,7 +14,7 @@ from contextlib import contextmanager
 from .. import platform
 from ..actions import events
 from ..core import config, lang, state
-from . import captions, speech, tts, voices
+from . import captions, mood, speech, tts, voices
 
 SPEAKING = threading.Event()
 LAST = [""]
@@ -77,21 +77,25 @@ def _load(path=None):
 def piper_synth(text, wav_path):
     """Write text as speech to wav_path with Piper. Returns True on success."""
     path = voices.path_for(text)
+    moody = mood.piper_values(mood.active())
     try:
         voice = _load(path)
-        scale = voices.length_scale()
+        scale = voices.length_scale() * (moody[0] if moody else 1.0)
         with wave.open(wav_path, "wb") as f:
             if hasattr(voice, "synthesize_wav"):
                 from piper import SynthesisConfig
-                voice.synthesize_wav(text, f, syn_config=SynthesisConfig(length_scale=scale))
+                extra = {"noise_scale": moody[1], "noise_w_scale": moody[2]} if moody else {}
+                voice.synthesize_wav(text, f, syn_config=SynthesisConfig(length_scale=scale, **extra))
             else:
                 voice.synthesize(text, f)
         return True
     except Exception as e:
         print(f"  (fast voice failed: {type(e).__name__}, using the slower one)")
     try:
-        r = subprocess.run([sys.executable, "-m", "piper", "-m", str(path), "--length-scale", str(voices.length_scale()),
-                            "-f", wav_path], input=text.encode(), capture_output=True)
+        cmd = [sys.executable, "-m", "piper", "-m", str(path), "--length-scale", str(voices.length_scale() * (moody[0] if moody else 1.0))]
+        if moody:
+            cmd += ["--noise-scale", str(moody[1]), "--noise-w-scale", str(moody[2])]
+        r = subprocess.run(cmd + ["-f", wav_path], input=text.encode(), capture_output=True)
         return r.returncode == 0
     except OSError:
         return False
@@ -99,6 +103,7 @@ def piper_synth(text, wav_path):
 
 def synth(text, wav_path, cloud=False):
     """Speech for one sentence in wav_path. Returns (ok, engine name). The cloud voice is tried only when tts.allowed says so; any failure falls back to Piper."""
+    mood.use(str(text))
     if tts.allowed(str(text), cloud) and tts.cloud_wav(str(text), wav_path):
         return True, tts.engine_name(True)
     return piper_synth(text, wav_path), tts.engine_name(False)

@@ -31,6 +31,7 @@ def tool(name, doc, risk="safe", describe=None, skip=None):
 # trigger words per tool: a new tool needs one entry here. Words match the start of a word in the sentence.
 TRIGGERS = {
     "hermes_info": "hermes",
+    "set_mood": "mood talk speak sound be excited calm stern playful upbeat serious normal",
     "team_task": "team multiagent agents squad crew agents team",
     "ask_agent": "ask codex grok claude opencode ollama hermes shortcut directly",
     "dispatch_task": "dispatch automatically assign handle team goal auto sort video reel",
@@ -623,5 +624,5 @@ def restart(args):
 
 # these modules register their tools on import, so they must load after the registry above
 from . import (apps, briefing, browser, capabilities, clipwatch, coder, creative_tools, debug, diag_tools, documents, file_tools, focus_tools, guard_tools, handoff, holo_tools, job_tools, listen_tools, mail, media, messaging,  # noqa: E402,F401
-               modeler, notes, notes_quiz, palette_tools, play, planner_tools, proactive_tools, rag_tools, recall, ref_tools, reminder_tools, routine_tools, screen, stats, study, theme_tools, team_tools, translate, voice_tools, watches, web_agent, webproject)
+               modeler, mood_tools, notes, notes_quiz, palette_tools, play, planner_tools, proactive_tools, rag_tools, recall, ref_tools, reminder_tools, routine_tools, screen, stats, study, theme_tools, team_tools, translate, voice_tools, watches, web_agent, webproject)
 from ..research import live, research, topic, wiki  # noqa: E402,F401
