@@ -12,6 +12,10 @@ from .captions import CaptionBar
 from .orb import OrbWidget
 
 
+ORB_MAX = 220
+ORB_MIN = 96
+
+
 class CallView(QWidget):
     def __init__(self, window):
         super().__init__(window)
@@ -33,11 +37,15 @@ class CallView(QWidget):
         top.addWidget(self.mic)
         box.addLayout(top)
         box.addStretch(1)
-        self.orb = OrbWidget(300)
+        self.orb = OrbWidget(ORB_MAX)
         box.addWidget(self.orb, 0, Qt.AlignmentFlag.AlignHCenter)
         self.caption = CaptionBar(size=22)
-        self.caption.setMinimumHeight(90)
-        box.addWidget(self.caption)
+        self.holder = QWidget()
+        self.holder.setMinimumHeight(72)
+        held = QVBoxLayout(self.holder)
+        held.setContentsMargins(0, 0, 0, 0)
+        held.addWidget(self.caption)
+        box.addWidget(self.holder)
         box.addStretch(1)
         self.typing = QLineEdit()
         self.typing.setPlaceholderText("Type to Jarvis and press Enter")
@@ -67,8 +75,18 @@ class CallView(QWidget):
         box.addLayout(row)
         self.hide()
 
+    def fit(self):
+        """The orb is at most ORB_MAX px and shrinks on a short window so the caption and the control row always stay on screen."""
+        size = max(ORB_MIN, min(ORB_MAX, self.height() - 330))
+        self.orb.setFixedSize(size, size)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.fit()
+
     def open(self):
         self.setGeometry(self.window_.rect())
+        self.fit()
         self.mute.blockSignals(True)
         self.mute.setChecked(False)
         self.mute.blockSignals(False)

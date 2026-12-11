@@ -442,6 +442,7 @@ class Ears:
         output = voice.SPEAKING.is_set() or (self.phase is None and self._media_now(now))
         if self.phase in ("wait", "record") and (voice.SPEAKING.is_set() or self._media_now(now)):
             self.output_seen = True
+        self.gate.strict = call.active()
         if self.gate.feed(block_rms(block), output and self.phase is None, now) and self.phase is None:
             self._barge(block, now)
             return

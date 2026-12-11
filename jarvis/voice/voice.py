@@ -14,7 +14,7 @@ from contextlib import contextmanager
 from .. import platform
 from ..actions import events
 from ..core import config, lang, state
-from . import captions, mood, speech, tts, voices
+from . import call, captions, mood, speech, tts, voices
 
 SPEAKING = threading.Event()
 LAST = [""]
@@ -227,7 +227,7 @@ def _report():
     _turn["logged"] = True
     first = _turn["first"]
     events.emit("sys", "Voice: " + (f"first audio {first:.1f} s after the request, " if first is not None else "") + f"{_turn['n']} sentence{'s' if _turn['n'] != 1 else ''}, "
-                + (" and ".join(dict.fromkeys(_turn["engines"])) or "no engine") + (", " + _tier[0] if _tier[0] else ""))
+                + (" and ".join(dict.fromkeys(_turn["engines"])) or "no engine") + (", " + _tier[0] if _tier[0] else "") + (", call turn" if call.active() else ""))
 
 
 def _paths():
@@ -275,6 +275,7 @@ def _play_worker():
                     _turn["first"] = time.time() - _turn["t0"]
                 _turn["n"] += 1
                 _turn["engines"].append(engine)
+                call.said(part)
                 try:
                     captions.begin(part, path, force=captions.forced[0])
                 except Exception as e:

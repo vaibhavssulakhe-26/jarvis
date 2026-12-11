@@ -219,14 +219,14 @@ with mock.patch.object(voice, "stop"):
     check("a call speaks at most three sentences", core.say_limit(True) == 3)
     call.set_scenario("character")
     check("a scenario is a prompt variant, not another engine", "character" in brain.chat_request("hi")[0][0]["content"].lower())
-    with mock.patch.object(brain, "_free_gb", lambda: 1.5):
-        check("a low-memory laptop prefers the small local model", call.prefers_local())
+    with mock.patch.object(call, "cloud_ok", lambda: False):
         routed = []
         with mock.patch.object(brain, "route", lambda *a, **k: routed.append(k) or ("hi", "local")):
             reply = brain._generate([{"role": "user", "content": "hi"}], 100, False, None, False, False, None)
-        check("in cloud-first mode a call turn then goes to the local model", routed and routed[0].get("local") is True and reply[0] == "hi", str(routed))
-    with mock.patch.object(brain, "_free_gb", lambda: 16):
-        check("with plenty of memory the normal order is kept", not call.prefers_local())
+        check("in a call with no usable cloud the local model answers", routed and routed[0].get("local") is True and reply[0] == "hi", str(routed))
+    with mock.patch.object(call, "cloud_ok", lambda: True), mock.patch.object(brain, "_generate_tiers", lambda *a, **k: ("hey", "fast")) as tiers:
+        check("in a call with the fast cloud usable it answers first, even in local-first mode",
+              brain._generate([{"role": "user", "content": "hi"}], 100, False, None, False, False, None) == ("hey", "fast"))
     call.end("test")
 check("outside a call the chat prompt is the normal one", core.say_limit(True) != 3 and "live voice call" not in brain.chat_request("hi")[0][0]["content"])
 

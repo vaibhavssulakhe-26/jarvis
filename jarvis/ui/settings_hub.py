@@ -12,7 +12,7 @@ from PyQt6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QFrame, QH
 from ..brain import freemodel, registry
 from ..core import config, lang, persona, presets, profile, state
 from ..memory import controls, manager
-from ..voice import captions, mood, tts, voices
+from ..voice import call, captions, mood, tts, voices
 from . import design, privacy
 from .pages.common import card, label, pad, row, title
 
@@ -351,6 +351,10 @@ class CustomizePage(Section):
         self.mood.setAccessibleName("Mood voices")
         self.mood.toggled.connect(lambda on: mood.set_enabled(on))
         b.addWidget(self.mood)
+        self.filler = QCheckBox("In calls, say a short \"mm\" or \"okay\" when the first words take more than 0.8 seconds")
+        self.filler.setAccessibleName("Call filler sounds")
+        self.filler.toggled.connect(lambda on: call.set_filler(on))
+        b.addWidget(self.filler)
         b.addWidget(label("Humour level", dim=True, size=12))
         self.humour = QComboBox()
         self.humour.setAccessibleName("Humour level")
@@ -405,7 +409,7 @@ class CustomizePage(Section):
     def load(self):
         """Put the saved values into the controls without triggering a save."""
         s = design.settings()
-        widgets = [self.theme, self.background, self.chat_size, self.chat_density, self.personality, self.voice, self.speed, self.humour, self.persona_cloud, self.preset, self.ack, self.captions, self.mood,
+        widgets = [self.theme, self.background, self.chat_size, self.chat_density, self.personality, self.voice, self.speed, self.humour, self.persona_cloud, self.preset, self.ack, self.captions, self.mood, self.filler,
                    self.engine, self.gemini_voice, self.cloud_voice]
         for w in widgets:
             w.blockSignals(True)
@@ -430,6 +434,7 @@ class CustomizePage(Section):
         self.ack.setChecked(per["ack"])
         self.captions.setCurrentIndex(max(0, self.captions.findData(captions.mode())))
         self.mood.setChecked(mood.enabled())
+        self.filler.setChecked(call.filler_on())
         self.engine.setCurrentIndex(max(0, self.engine.findData(cur["engine"])))
         self.gemini_voice.setCurrentIndex(max(0, self.gemini_voice.findData(cur["gemini_voice"])))
         self.cloud_voice.setChecked(cur["cloud_voice"])

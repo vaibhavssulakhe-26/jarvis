@@ -52,7 +52,9 @@ def judge(text, source, named=False, output=False, closing=False, calling=False)
     if explicit:
         return True, "wake word"
     if source == "followup" and calling:
-        return True, "call"
+        from . import call
+        why = call.reject(text)
+        return (False, why) if why else (True, "call")
     if source == "followup":
         w = words(text)
         if len(w) < MIN_WORDS and not all(x in ANSWERS for x in w):

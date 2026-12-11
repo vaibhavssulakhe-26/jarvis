@@ -1006,7 +1006,9 @@ def provider_state(name, now=None):
     note = _siblings(name)
     note = f" (but {note})" if note else ""
     if h is None:
-        return "idle", "not called yet this session" + note
+        why = "not called yet this session (ready; local-first keeps the cloud for advanced work)" if config.brain_mode() == "local_first" and name != "ollama" \
+            else "not called yet this session"
+        return "idle", why + note
     if h["ok"]:
         return "ok", f"last call worked {_ago(now - h['at'])}" + note
     return "bad", f"last call failed, it {h.get('why') or _cause(h['code'])}, {_ago(now - h['at'])}" + note
@@ -1157,7 +1159,8 @@ def generate(messages, max_tokens, hard=False, on_delta=None, want_json=False, a
 
 
 def _generate(messages, max_tokens, hard, on_delta, want_json, advanced, cloud):
-    if config.brain_mode() != "local_first" and not (call_mod.active() and call_mod.prefers_local()):
+    calling = call_mod.active()
+    if (calling and call_mod.cloud_ok()) or (config.brain_mode() != "local_first" and not calling):
         return _generate_tiers(messages, max_tokens, hard, on_delta, want_json)
     wants = (advanced or advanced_mod.forced()) and not advanced_mod.ambient(messages)
     if wants:

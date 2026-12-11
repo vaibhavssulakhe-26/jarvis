@@ -6,11 +6,14 @@ call ends by itself after CALL_SILENCE_SECONDS (20) with nothing said by either 
 speech, clears the listening state, restores the mic pause it found, and turns the forced captions off. Nothing here writes audio anywhere; the
 recording buffers live in memory and are dropped after each turn.
 """
+import difflib
+import re
 import threading
 import time
+from collections import deque
 
 from ..actions import events
-from ..core import config, lang, persona, state
+from ..core import config, lang, state
 from . import captions
 
 EXPLICIT = ("button", "voice", "typed")
@@ -19,7 +22,10 @@ TURNS = 3
 TURN_CHARS = 100
 TOKENS = 140
 PROMPT_TOKENS = 380
-LOW_RAM_GB = 4
+SPOKEN_KEEP = 6
+ECHO_RATIO = 0.72
+PHANTOMS = {"hello", "hello there", "hi", "hi there", "hey", "you", "thank you", "thanks", "bye", "oh", "okay thank you"}
+SHORT_OK = {"yes", "yeah", "yep", "no", "nope", "okay", "ok", "sure", "right", "wow", "really", "why", "what", "stop", "continue", "go on", "more", "again"}
 SCENARIOS = {
     "casual": ("Casual chat", "This is a relaxed voice call between friends. Keep it light and natural, and ask a short follow-up now and then."),
     "english": ("English practice", "This is a spoken English practice call. Answer the topic briefly, then if the user's English had a clear mistake, "
@@ -31,6 +37,7 @@ _state = {"active": False, "muted": False, "scenario": DEFAULT_SCENARIO, "last":
 _lock = threading.RLock()
 _watch = {"thread": None, "stop": threading.Event()}
 hooks = []
+_spoken = deque(maxlen=SPOKEN_KEEP)
 
 
 def active():
@@ -70,10 +77,13 @@ def start(source, scenario_key=None):
                       was_paused=bool(state.read()["paused"]))
         state.update(paused=False)
         captions.forced[0] = True
+        _spoken.clear()
         _watch["stop"] = threading.Event()
         thread = threading.Thread(target=_loop, args=(_watch["stop"],), daemon=True)
         _watch["thread"] = thread
         thread.start()
+    from . import filler
+    filler.warm()
     events.emit("call", "start")
     return True
 
@@ -102,6 +112,7 @@ def end(reason="ended"):
         _state.update(active=False, muted=False, reason=reason)
         _watch["stop"].set()
         captions.forced[0] = False
+        _spoken.clear()
         was_paused = _state["was_paused"]
     try:
         from . import voice
@@ -164,15 +175,85 @@ def remaining(now=None):
 
 
 def system_prompt(text=""):
-    """The whole system text of a call turn: the short persona, the scenario, the reply rule and the language line. Kept near 150 tokens."""
-    label, line = SCENARIOS[_state["scenario"]]
-    rule = (f"This is a live voice call. Answer in one to {SENTENCES} short spoken sentences, plain words, no lists, no markdown. "
-            "Light humour is fine at the level above, never rude, never an insult.")
-    return " ".join(p for p in (persona.prompt(text, "short"), line, rule, lang.reply_hint(text)) if p)
+    """The whole system text of a call turn: the call persona, the scenario line and the language line."""
+    _, line = SCENARIOS[_state["scenario"]]
+    name = f" Call them {config.PET_NAME}." if config.PET_NAME else ""
+    return " ".join(p for p in (VOICE_PERSONA.format(n=SENTENCES) + name, line, lang.reply_hint(text)) if p)
 
 
-def prefers_local():
-    """In cloud-first mode, a low-memory laptop answers call turns with the small local model; local-first already does."""
+VOICE_PERSONA = ("You are Jarvis on a live voice call, talking like a quick-witted friend, not a help desk. React to how they sound first (pleased, "
+                 "annoyed, tired) in a few words, then answer in one to {n} short spoken sentences with a dry joke when it fits. "
+                 "Often end with one small follow-up question about them. Never say I'm listening, How can I help, As an AI or Certainly. "
+                 "Gentle, no jokes, when they are stressed or it is about health, family or money; teasing is fine, never an insult. "
+                 "No lists, markdown, tool talk or symbols.")
+
+COMMAND = re.compile(
+    r"^(?:(?:hey |ok |okay |so |and |then |please |jarvis |can you |could you |would you |will you |i want you to |go ahead and )*)"
+    r"(?:end (?:the |this )?call|hang up|play|pause|resume|stop|next|skip|open|close|launch|set|remind|cancel|delete|search|google|look up|find|turn|switch|toggle|mute|unmute|"
+    r"volume|louder|quieter|brightness|send|text|message|email|call|create|make|build|write|draft|start|add|save|take|screenshot|schedule|show|read|"
+    r"translate|summari[sz]e|what(?:'s| is) (?:my|the) (?:battery|time|date|volume|weather|temperature|schedule|agenda)|"
+    r"battery (?:status|level)|how(?:'s| is) my (?:system|battery)|what time|what(?:'s| is) on my (?:calendar|screen)|"
+    r"(?:is|will) it (?:going to )?rain)\b", re.I)
+
+
+def is_command(text):
+    """True when the utterance clearly starts with a request to do something. Everything else in a call is conversation, so a sentence that only
+    mentions the battery never reaches the tool router."""
+    return bool(COMMAND.match(" ".join(str(text).lower().split())))
+
+
+def cloud_ok():
+    """The fast cloud model can take a call turn right now: a Groq key, not offline, under its caps, not rate limited."""
     from ..brain import brain
-    free = brain._free_gb()
-    return free is not None and free < config.safe_int("CALL_LOW_RAM_GB", LOW_RAM_GB, 1, 64)
+    return not config.offline() and not brain._unusable("groq", time.time())
+
+
+def said(sentence):
+    """Remember a sentence Jarvis just spoke, so the ears can recognise it when the microphone hears it back."""
+    clean = _norm(sentence)
+    if clean:
+        _spoken.append(clean)
+
+
+def _norm(text):
+    return " ".join(re.findall(r"[\w']+", str(text).lower()))
+
+
+def echo_of_self(text):
+    """True when the transcript is (part of) one of Jarvis's last spoken sentences: a close fuzzy match, or every word of a longer clip found in it."""
+    mine = _norm(text)
+    if not mine:
+        return False
+    words = mine.split()
+    for said_ in _spoken:
+        if difflib.SequenceMatcher(None, mine, said_).ratio() >= ECHO_RATIO:
+            return True
+        if len(words) >= 3 and mine in said_:
+            return True
+        if len(words) >= 4 and sum(w in said_.split() for w in words) / len(words) >= 0.85:
+            return True
+    return False
+
+
+def reject(text):
+    """Why a call transcript is not taken, or '': Jarvis's own voice, a known silence phantom, or too short to be a real turn."""
+    mine = _norm(text)
+    if mine in PHANTOMS:
+        return "silence phantom"
+    if echo_of_self(text):
+        return "echo of Jarvis"
+    if len(mine.split()) < 2 and mine not in SHORT_OK:
+        return "too short to trust"
+    return ""
+
+
+def filler_on():
+    from . import voices
+    return bool(voices.read_settings().get("call_filler", True))
+
+
+def set_filler(on):
+    from . import voices
+    data = voices.read_settings()
+    data["call_filler"] = bool(on)
+    voices.write_settings(data)

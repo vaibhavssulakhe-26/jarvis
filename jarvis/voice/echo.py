@@ -7,6 +7,8 @@ MARGIN = 1.8
 MIN_LEVEL = 0.03
 LEARN_BLOCKS = 3
 LOUD_BLOCKS = 3
+CALL_MARGIN = 2.6
+CALL_LOUD_BLOCKS = 5
 COOLDOWN = 0.4
 STOP_WORDS = re.compile(r"^(?:please )?(?:jarvis )?(?:stop(?: it| that| talking| playing| the (?:music|video|song))?|quiet|enough|shut up|"
                         r"pause(?: it| the (?:music|video|song))?|be quiet|ruko|चुप)$", re.I)
@@ -19,6 +21,7 @@ class EchoGate:
         self.run = 0
         self.active = False
         self.ended = 0.0
+        self.strict = False
 
     def feed(self, rms, output_on, now):
         """True when the user is clearly speaking over the output."""
@@ -34,9 +37,10 @@ class EchoGate:
             self.learned += 1
             self.floor = rms if self.floor == 0.0 else 0.8 * self.floor + 0.2 * rms
             return False
-        if rms > max(MIN_LEVEL, self.floor * MARGIN):
+        margin, blocks = (CALL_MARGIN, CALL_LOUD_BLOCKS) if self.strict else (MARGIN, LOUD_BLOCKS)
+        if rms > max(MIN_LEVEL, self.floor * margin):
             self.run += 1
-            if self.run >= LOUD_BLOCKS:
+            if self.run >= blocks:
                 self.run = 0
                 return True
             return False

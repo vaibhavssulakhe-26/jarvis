@@ -395,7 +395,7 @@ with mock.patch("requests.get", lambda *a, **k: calls.append(a) or (_ for _ in (
         mock.patch.object(local.http, "get", lambda *a, **k: calls.append(a) or (_ for _ in ()).throw(AssertionError("ping"))):
     data = registry.providers()
 check("building the provider list makes no network call", not calls)
-check("a provider never called says so", all(x["last_call"] == "not called yet this session" for x in data if x["id"] not in ("ollama", "hermes")), str([x["last_call"] for x in data]))
+check("a provider never called says so", all(x["last_call"].startswith("not called yet this session") for x in data if x["id"] not in ("ollama", "hermes")), str([x["last_call"] for x in data]))
 check("Hermes is listed but off until HERMES is on", not registry.describe("hermes")["configured"])
 brain._record("groq", False, 429)
 check("the last real failure is shown", "failed" in registry.describe("groq")["last_call"] and registry.describe("groq")["level"] == "bad")

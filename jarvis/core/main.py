@@ -19,7 +19,7 @@ from ..jobs import interview
 from ..routines import find as routines_find, runner as routine_runner
 from ..memory import facts, memory, rag, threads
 from ..scheduling import digest, guard, monitor, pomodoro, proactive, reminders
-from ..voice import call, dictate, ptt, stream as voice_stream, voice
+from ..voice import call, dictate, filler, ptt, stream as voice_stream, voice
 
 PENDING = {}
 REMOTE = threading.local()  # .gate is set while a command from the phone runs (see telegram.Gate)
@@ -826,14 +826,16 @@ def _handle(text, via_wake=True):
         return True
     state.update(activity="thinking", activity_at=time.time(), touched_at=time.time())
     ack = None
+    chatting = call.active() and not call.is_command(text)
     try:
-        if direct(text):
+        if not chatting and direct(text):
             return bool(PENDING) or files.waiting() or play.asking() or study.waiting() or coder.asking() or interview.waiting()
-        if fast_path(text):
+        if not chatting and fast_path(text):
             return False
         t0 = time.time()
         ack = thinking.Ack(voice.say, busy=voice.SPEAKING.is_set)
-        names = agent.pick(text)
+        filler_t = filler.Filler(ready=lambda: voice.SPEAKING.is_set() or voice._turn["first"] is not None)
+        names = [] if chatting else agent.pick(text)
         remote = getattr(REMOTE, "gate", None)
         asked = False
         try:
@@ -859,6 +861,7 @@ def _handle(text, via_wake=True):
         except Ask as e:
             line = str(e)
         ack.stop()
+        filler_t.stop()
         print(f"  [brain {time.time() - t0:.1f}s ~{brain.take_tokens()} tokens]")
         if line is None:
             traces.fail("no brain")
