@@ -9,7 +9,7 @@ from PyQt6.QtGui import QColor
 from PyQt6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QFrame, QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit, QProgressBar, QPushButton, QScrollArea, QSlider,
                              QStackedWidget, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
-from ..brain import registry
+from ..brain import freemodel, registry
 from ..core import config, lang, persona, presets, profile, state
 from ..memory import controls, manager
 from ..voice import tts, voices
@@ -530,8 +530,14 @@ class ModelsPage(Section):
             extra.clicked.connect(lambda: self.load_models(pid))
             pick.append(extra)
         box.addLayout(row(*pick, stretch=1))
+        free = None
+        if pid == "openrouter":
+            free = QCheckBox("Use Nemotron (" + freemodel.LABEL + ") for coding only")
+            free.setAccessibleName("Free Nemotron coding model")
+            free.toggled.connect(self.set_free)
+            box.addWidget(free)
         self.holder.addWidget(frame)
-        self.cards[pid] = {"frame": frame, "name": name, "badge": badge, "body": body, "model": model, "check": check, "extra": extra}
+        self.cards[pid] = {"frame": frame, "name": name, "badge": badge, "body": body, "model": model, "check": check, "extra": extra, "free": free}
 
     def refresh(self, force=False):
         if not force and time.monotonic() - self._at < CARD_REFRESH_S:
@@ -558,6 +564,13 @@ class ModelsPage(Section):
             lines.append("Recent errors: " + ("; ".join(d["errors"]) if d["errors"] else "none"))
             if d.get("note"):
                 lines.append(d["note"])
+            if c.get("free") is not None:
+                fs = freemodel.state()
+                lines.append(fs["note"] + (f" Requests left today: {fs['left']}." if fs.get("left") is not None else ""))
+                c["free"].setVisible(fs["offered"])
+                c["free"].blockSignals(True)
+                c["free"].setChecked(fs["on"])
+                c["free"].blockSignals(False)
             c["body"].setText("\n".join(lines))
             combo = c["model"]
             if not combo.hasFocus() and combo.count() == 0:
@@ -586,6 +599,13 @@ class ModelsPage(Section):
             c["model"].clear()
             c["model"].addItems([str(v) for v in value])
             c["model"].setEditText(current)
+        self.refresh(force=True)
+
+    def set_free(self, on):
+        try:
+            freemodel.set_selected(on)
+        except ValueError:
+            pass
         self.refresh(force=True)
 
     def choose(self, pid, model=None):

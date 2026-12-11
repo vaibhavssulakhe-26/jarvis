@@ -373,5 +373,67 @@ check("no printer code exists (serial, OctoPrint, G-code, upload)", not hits, hi
 src = (ROOT / "jarvis" / "actions" / "modeler.py").read_text(encoding="utf-8")
 check("the model tool imports no network or serial module", not re.search(r"^\s*(?:import|from)\s+(?:requests|socket|urllib|http|serial|smtplib)\b", src, re.M))
 
+# the free Nemotron coding model: offered only when OpenRouter lists it, coding only, masked, capped
+from jarvis.brain import brain as _brain, freemodel, registry  # noqa: E402
+from jarvis.core import config as _config, jsonfile as _jsonfile  # noqa: E402
+os.environ["OPENROUTER_API_KEY"] = "test-key-not-real"
+os.environ["BRAIN_MODE"] = "hybrid"
+(tmp / "data").mkdir(exist_ok=True)
+check("free model: hidden when OpenRouter's list lacks the slug", not freemodel.state()["offered"] and not freemodel.usable())
+try:
+    freemodel.set_selected(True)
+    check("free model: cannot be switched on without the slug", False)
+except ValueError as e:
+    check("free model: cannot be switched on without the slug", "does not include" in str(e) and not freemodel.selected())
+_jsonfile.write(_config.DATA / "openrouter-models.json", {"at": time.time(), "models": [{"id": freemodel.SLUG, "name": "Nemotron", "free": True, "context": 0}]})
+check("free model: offered once the list has it, off by default", freemodel.state()["offered"] and not freemodel.selected() and not freemodel.usable())
+check("free model: the label carries the warning", "provider logs prompts" in freemodel.LABEL and "50 requests" in freemodel.LABEL)
+freemodel.set_selected(True)
+check("free model: usable after the owner switches it on", freemodel.usable())
+sent = []
+
+
+def fake_post(url, **kw):
+    sent.append(kw.get("json") or {})
+    r = mock.Mock(status_code=200)
+    r.json.return_value = {"choices": [{"message": {"content": "print(1)"}}]}
+    return r
+
+
+prompt = [{"role": "user", "content": "fix this: contact me@example.com or call +91 98765 43210, token sk-abcdef1234567890abcdef1234567890"}]
+_brain.private_turn[0] = False
+with mock.patch.object(_brain._http, "post", fake_post):
+    out = _brain._code_cloud(prompt, 100)
+body = sent[-1] if sent else {}
+check("free model: a coding request goes to it", out == "print(1)" and body.get("model") == freemodel.SLUG, str(body.get("model")))
+sent_text = str(body.get("messages"))
+check("free model: the prompt is masked first", "me@example.com" not in sent_text and "98765" not in sent_text and "sk-abcdef" not in sent_text, sent_text[:200])
+sent.clear()
+_brain.private_turn[0] = True
+with mock.patch.object(_brain._http, "post", fake_post):
+    _brain._code_cloud(prompt, 100)
+check("free model: a turn that used memory never reaches it", all(b.get("model") != freemodel.SLUG for b in sent), str([b.get("model") for b in sent]))
+_brain.private_turn[0] = False
+_jsonfile.write(_config.DATA / "settings.json", {"models": {"openrouter": [freemodel.SLUG, "other/model"]}, "free_coding": True})
+check("free model: a saved pick never joins the chat chain", freemodel.SLUG not in _brain.openrouter_models() and "other/model" in _brain.openrouter_models())
+registry.select_model("openrouter", freemodel.SLUG + ",third/model")
+check("free model: the Models page strips it from the general list", freemodel.SLUG not in _config.chosen_list("openrouter") and "third/model" in _config.chosen_list("openrouter"))
+sent.clear()
+with mock.patch.object(_brain._http, "post", fake_post):
+    _brain._openrouter_models([{"role": "user", "content": "hello"}], 50, False, None, time.time() + 20)
+check("free model: ordinary OpenRouter calls never name it", sent and all(b.get("model") != freemodel.SLUG for b in sent))
+os.environ["FREE_MODEL_DAILY"] = "1"
+freemodel.count()
+check("free model: the daily cap stops it", not freemodel.usable())
+os.environ.pop("FREE_MODEL_DAILY")
+freemodel.pause()
+check("free model: a 429 pauses it", not freemodel.usable())
+freemodel._rest["until"] = 0.0
+os.environ["BRAIN_MODE"] = "offline"
+check("free model: offline mode never uses it", not freemodel.usable())
+os.environ.pop("BRAIN_MODE")
+fsrc = (ROOT / "jarvis" / "brain" / "brain.py").read_text(encoding="utf-8")
+check("free model: only the code path refers to it", fsrc.count("freemodel.SLUG") == 1)
+
 print("\nall passed" if not bad else f"\n{len(bad)} failed: {bad}")
 sys.exit(1 if bad else 0)

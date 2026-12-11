@@ -10,7 +10,7 @@ import requests
 from .. import traces
 from ..actions import stats
 from ..core import config, jsonfile
-from . import brain, local
+from . import brain, freemodel, local
 
 BUILTIN = ("ollama", "groq", "openrouter", "hermes")
 LABELS = {"ollama": "Ollama (this laptop)", "groq": "Groq", "openrouter": "OpenRouter",
@@ -71,7 +71,7 @@ def select_model(pid, model):
     data = jsonfile.read(path, {}, dict)
     models = data.get("models") if isinstance(data.get("models"), dict) else {}
     if pid == "openrouter":
-        model = [m[:120] for m in config.split_models(model)][:8]
+        model = [m[:120] for m in freemodel.strip(config.split_models(model))][:8]
     else:
         model = str(model or "").strip()[:120]
     if model:

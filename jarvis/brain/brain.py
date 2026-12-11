@@ -16,6 +16,7 @@ from ..core import config, jsonfile, lang, persona, profile
 from ..core.http import ThreadSession
 from ..memory import facts, memory, threads
 from . import advanced as advanced_mod
+from . import freemodel
 from . import hermes as hermes_mod
 from . import local
 
@@ -305,8 +306,8 @@ def groq_model():
 
 def openrouter_models():
     """OpenRouter models to try, in order: the ones picked on the Models page first (a list, one name each), then the .env list."""
-    picks = config.chosen_list("openrouter")
-    return picks + [m for m in OPENROUTER_MODELS if m not in picks]
+    picks = freemodel.strip(config.chosen_list("openrouter"))
+    return picks + [m for m in freemodel.strip(OPENROUTER_MODELS) if m not in picks]
 
 
 def _record(name, ok, code=200, why=""):
@@ -1402,6 +1403,13 @@ def _code_local_first(messages, max_tokens):
 
 
 def _code_cloud(messages, max_tokens, cloud_only=False):
+    if freemodel.usable() and not private_turn[0]:
+        text, status = _try_openrouter(freemodel.clean(messages), max_tokens, False, models=[freemodel.SLUG])
+        if status == 429:
+            freemodel.pause()
+        if text and text.strip():
+            freemodel.count()
+            return text.strip()
     model = config.get("CODE_MODEL")
     if model and _busy.get("code", 0) <= time.time():
         provider = "groq" if config.get("CODE_PROVIDER", "openrouter").lower() == "groq" else "openrouter"
