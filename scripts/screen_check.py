@@ -281,4 +281,25 @@ state.update(dictating=True, paused=False)
 e._step(np.ones(1280, dtype=np.int16))
 check("the wake listener ignores the mic while dictating", e.q.empty())
 state.update(dictating=False)
+# desktop actions: the question names the window and shows the whole text; the driver starts only after the yes
+from jarvis.actions import windows as _windows  # noqa: E402
+long_text = "hello " * 60
+with mock.patch.object(_windows, "active_window", return_value=("kate", "notes.txt - Kate")):
+    q = tools.TOOLS["desktop_type"]["describe"]({"text": long_text})
+    check("typing question names the window and the length", "notes.txt - Kate" in q and str(len(long_text)) in q and "hello hello" in q, q)
+    try:
+        tools.TOOLS["desktop_type"]["describe"]({"text": "x", "app": "firefox"})
+        check("a window other than the named app is refused", False)
+    except tools.ToolError as e:
+        check("a window other than the named app is refused", "firefox" in str(e))
+with mock.patch.object(_windows, "active_window", return_value=None):
+    try:
+        tools.TOOLS["desktop_click"]["describe"]({"x": 1, "y": 2})
+        check("no focused window means no question", False)
+    except tools.ToolError:
+        check("no focused window means no question", True)
+with mock.patch.object(screen.subprocess, "Popen") as popen, mock.patch.object(screen.subprocess, "run") as run, mock.patch.object(screen, "_cua_bin", return_value="/bin/cua"):
+    tools.TOOLS["desktop_click"]["describe"]  # asking never touches the driver
+    check("asking starts no driver", not popen.called and not run.called)
+
 sys.exit(1 if bad else 0)
