@@ -92,7 +92,8 @@ p = pill.Pill(listen=True, glass_factory=FakeGlass)
 p.show()
 pump()
 
-check("pill is a slim vertical bar", (p.width(), p.height()) == design.PILL_SIZE and 56 <= p.width() <= 72 and 260 <= p.height() <= 300, f"{p.width()}x{p.height()}")
+# the pill is 84 px wide now: it holds the three usage rings, the gear and the avatar slot side by side; 96 stops it growing past a bar
+check("pill is a slim vertical bar", (p.width(), p.height()) == design.PILL_SIZE and 56 <= p.width() <= 96 and 260 <= p.height() <= 300, f"{p.width()}x{p.height()}")
 check("frameless and not always on top", bool(p.windowFlags() & Qt.WindowType.FramelessWindowHint) and not p.windowFlags() & Qt.WindowType.WindowStaysOnTopHint)
 
 S = status.Snapshot
@@ -174,9 +175,9 @@ check("the resolver orders a fault above muted and speaking", status.resolve(S(e
 check("offline shows only when nothing else is going on", status.resolve(S(offline=True, thinking=True)) == "thinking" and status.resolve(S(offline=True)) == "offline")
 
 # flags
-with mock.patch("jarvis.ui.pill.run") as pl, mock.patch.object(sys, "argv", ["jarvis"]):
+with mock.patch("jarvis.ui.app.run") as pl, mock.patch.object(sys, "argv", ["jarvis"]):
     core.main()
-check("no flag opens the pill", pl.called)
+check("no flag opens the main window", pl.called)
 out = io.StringIO()
 with mock.patch("jarvis.ui.pill.run") as pl, mock.patch.object(core, "start") as start, mock.patch.object(core, "listen") as listen, \
         mock.patch.object(sys, "argv", ["jarvis", "--help"]), redirect_stdout(out):

@@ -56,7 +56,7 @@ check("the question being answered is not repeated", not any(m["content"] == "th
 first = threads.current()["id"]
 fresh = threads.new_chat()
 check("new chat starts empty", threads.current()["id"] == fresh["id"] and not threads.current()["messages"])
-check("both chats are listed, newest first", [r["id"] for r in threads.listing()][:2] == [fresh["id"], first] or {first, fresh["id"]} <= {r["id"] for r in threads.listing()})
+check("an empty new chat stays off the list and the old one is listed", fresh["id"] not in {r["id"] for r in threads.listing()} and first in {r["id"] for r in threads.listing()})
 threads.switch(first)
 check("switching loads the old chat", threads.current()["id"] == first and threads.current()["messages"])
 threads.delete(fresh["id"])
@@ -241,7 +241,7 @@ check("the window shows the saved thread", len(g.log) > 10 and g.log[-1][1] and 
 g.select("Home")
 check("Home keeps the conversation list out of the way", g.convs_box.isHidden())
 g.select("Chat")
-check("Chat shows the conversation list", not g.convs_box.isHidden())
+check("Chat is the conversation with no middle column", g.stack.currentWidget() is g.chat and g.convs_box.isHidden())
 g.on_event("you", "tell me something")
 g.on_event("stream", "Hello world. And a second ")
 app.processEvents()

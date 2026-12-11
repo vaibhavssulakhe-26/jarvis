@@ -89,7 +89,7 @@ check("an ordinary question has no mood", persona.mood("what's the capital of Fr
 check("the default level is sarcastic-friendly", persona.load()["humour"] == "sarcastic")
 check("a mood turn drops to normal", persona.level("I am failing my exam") == "normal" and persona.level("hello") == "sarcastic")
 full = persona.prompt("hello", "full")
-check("the sarcastic prompt carries the persona", "witty friend" in full and "playful jab" in full and "Never joke about their exams" in full and "sidekick" in full, full)
+check("the sarcastic prompt carries the persona", "witty friend" in full and "playful jab" in full and "No jokes if stressed/sad, or on exams/family/health/money" in full and "sidekick" in full, full)
 persona.save(humour="humorous")
 check("the humorous prompt allows one light joke, no jab", "funny friend" in persona.prompt("hello", "full") and "playful jab" not in persona.prompt("hello", "full"))
 persona.save(humour="normal")

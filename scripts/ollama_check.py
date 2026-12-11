@@ -237,11 +237,11 @@ check("the oldest turns are the ones dropped", short[1]["content"].startswith("q
 plan = [{"role": "system", "content": "Reply with JSON. Tools: a, b"}, {"role": "user", "content": "open it"}]
 check("a tool plan or any other prompt is left alone", local.compact(plan) == plan)
 check("the answer length is capped near 200 for chat, drafts get more, plans keep theirs",
-      local.predict_cap(450, False) == 200 and local.predict_cap(900, False) == 500 and local.predict_cap(500, True) == 500 and local.predict_cap(120, False) == 120)
+      local.predict_cap(450, False) == 320 and local.predict_cap(900, False) == 500 and local.predict_cap(500, True) == 500 and local.predict_cap(120, False) == 120)
 srv = fresh()
 brain._try_ollama(msgs, 450, False)
 sent = next(b for u, b in srv.posts if u == "/api/chat")
-check("the request sent is the short one with num_predict 200 and streaming", sent["options"]["num_predict"] == 200 and sent["stream"] is True and len(sent["messages"]) == 10)
+check("the request sent is the short one with num_predict 320 and streaming", sent["options"]["num_predict"] == 320 and sent["stream"] is True and len(sent["messages"]) == 10)
 srv.posts.clear()
 brain._try_ollama(plan, 300, True)
 sent = next(b for u, b in srv.posts if u == "/api/chat")

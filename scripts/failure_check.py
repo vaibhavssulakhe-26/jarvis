@@ -107,12 +107,12 @@ try:
     with mock.patch.dict(tools.TOOLS["switch_app"], {"fn": lambda args: opened.append(args) or "opened"}):
         for phrase in ("switch to hermes", "use hermes", "turn on hermes"):
             lines, said = run(phrase)
-            check(f"{phrase!r} explains what Hermes is", len(lines) == 1 and "not an app" in lines[0] and "fallback" in lines[0], str(lines))
+            check(f"{phrase!r} explains what Hermes is", len(lines) == 1 and "installed agent" in lines[0] and "fallback" in lines[0], str(lines))
             check(f"{phrase!r} says how to turn it on", bool(lines) and "HERMES=on" in lines[0] and ".env" in lines[0], str(lines))
             check(f"{phrase!r} does not look for an app", not opened and bool(lines) and "could not find an app" not in lines[0], str(opened))
     with mock.patch.object(hermes, "enabled", lambda: True), mock.patch.object(hermes, "available", lambda: True):
         lines, _ = run("switch to hermes")
-        check("with Hermes on, it says when it answers", len(lines) == 1 and "Hermes is on" in lines[0] and "HERMES=on" not in lines[0], str(lines))
+        check("with Hermes on, it says when it answers", len(lines) == 1 and "HERMES=on) is also on" in lines[0] and "put HERMES=on" not in lines[0], str(lines))
 finally:
     for p in patches:
         p.stop()

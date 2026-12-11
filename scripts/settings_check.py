@@ -503,7 +503,7 @@ for q, section in (("memory manager", "memory"), ("nickname", "profile"), ("mode
 check("general settings open from the search", (sh.run_feature(features.search("general settings")[0]), pump(0.3), hub.current)[2] == "general")
 
 # ============================================================ no key anywhere
-texts = hub.strings() + [sh.hello.text(), sh.status.text(), sh.strip.text()]
+texts = hub.strings() + [sh.hello_title.text(), sh.status.text(), sh.strip.text()]
 for sec in ("general", "profile", "memory", "customize", "models"):
     hub.show_section(sec)
     pump(0.1)

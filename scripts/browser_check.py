@@ -211,7 +211,7 @@ try:
     check("no cancels the click", hits["delete"] == 0 and not core.PENDING and page_url().rstrip("/") == BASE)
     core.run_tool("browse_click", {"text": "Delete my account"}, "")
     with mock.patch.object(core.voice, "say"):
-        core.check_pending("yes")
+        core.check_pending("yes, click delete")
     time.sleep(0.5)
     check("yes performs the click", hits["delete"] == 1, str(hits))
     browser.W.run(lambda: browser.W.current().goto(BASE, wait_until="domcontentloaded"))

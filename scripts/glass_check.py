@@ -13,7 +13,7 @@ from unittest import mock
 os.environ["QT_QPA_PLATFORM"] = "offscreen"
 tmp = Path(tempfile.mkdtemp(prefix="jarvis-glass-"))
 os.environ.update(JARVIS_NO_ENV="1", JARVIS_DATA=str(tmp / "data"), XDG_STATE_HOME=str(tmp / "state"), XDG_RUNTIME_DIR=str(tmp / "run"), NOTES_DIR=str(tmp / "notes"),
-                  CODE_WORKSPACE=str(tmp / "work"), STUDY="on", JOBS="on", JARVIS_DASH_TEST="1")
+                  CODE_WORKSPACE=str(tmp / "work"), STUDY="on", JOBS="on", TEAM="on", JARVIS_DASH_TEST="1")
 for d in ("notes", "work", "data", "run"):
     (tmp / d).mkdir()
 root = Path(__file__).resolve().parent.parent
@@ -64,12 +64,12 @@ g.show()
 pump()
 
 check("opens at the design size, not always on top", (g.width(), g.height()) == design.load_window() and not g.windowFlags() & Qt.WindowType.WindowStaysOnTopHint)
-check("frameless and translucent", bool(g.windowFlags() & Qt.WindowType.FramelessWindowHint) and g.testAttribute(Qt.WidgetAttribute.WA_TranslucentBackground))
+check("frameless and opaque like the MausBot app window", bool(g.windowFlags() & Qt.WindowType.FramelessWindowHint) and not g.testAttribute(Qt.WidgetAttribute.WA_TranslucentBackground))
 check("menu column is the expanded width", g.menu.width() == design.GLASS_MENU["wide"] and not g.collapsed, str(g.menu.width()))
 titles = [t for t, _ in glass.MENU]
-check("the menu has every page", titles == ["Home", "Chat", "Notes", "Models", "3D", "Media", "Code", "Web", "Study", "Jobs", "Settings"] and [t for t, _ in glass.FOOTER] == ["Activity", "Stats"])
+check("the menu has every page", titles == ["Home", "Chat", "Notes", "Models", "3D", "Media", "Code", "Web", "Study", "Jobs", "Team", "Settings"] and [t for t, _ in glass.FOOTER] == ["Activity", "Stats"])
 check("Home is active with the accent bar", g.items["Home"].active and not g.items["Chat"].active)
-check("Study and Jobs follow their switches", g.items["Study"].isVisibleTo(g) and g.items["Jobs"].isVisibleTo(g))
+check("Study, Jobs and Team follow their switches", g.items["Study"].isVisibleTo(g) and g.items["Jobs"].isVisibleTo(g) and g.items["Team"].isVisibleTo(g))
 check("the window size is remembered", callable(design.save_window))
 
 # collapse and expand
@@ -114,7 +114,7 @@ check("Settings opens the general section", g.hub.current == "general")
 g.select("Home")
 check("Home is the conversation with the status strip", g.stack.currentWidget() is g.chat and g.strip.isVisibleTo(g) and not g.convs_box.isVisibleTo(g))
 g.select("Chat")
-check("Chat adds the conversation list", g.convs_box.isVisibleTo(g) and not g.strip.isVisibleTo(g))
+check("Chat is the conversation with no middle column", g.stack.currentWidget() is g.chat and not g.convs_box.isVisibleTo(g) and not g.strip.isVisibleTo(g))
 g.select("Home")
 
 # search
@@ -258,18 +258,19 @@ check("a reply with code is shown as rich text", label.textFormat() == Qt.TextFo
 check("markup in a reply is escaped, never shown as markup", "&lt;script&gt;" in label.text() and "<script>" not in label.text() and "&lt;b&gt;hi&lt;/b&gt;" in label.text())
 check("links and images are not made", "<a " not in label.text() and "<img" not in label.text())
 check("bold and inline code are formatted", "<b>step</b>" in label.text() and "monospace" in label.text())
-check("each code block has a Copy button, shown", [b.text() for b in buttons] == ["Copy code 1", "Copy code 2"] and frame.copybar.isVisibleTo(g), str([b.text() for b in buttons]))
+check("each code block has a Copy button, shown", [b.text() for b in buttons] == ["Copy", "Copy code 1", "Copy code 2"] and frame.copybar.isVisibleTo(g), str([b.text() for b in buttons]))
 copied = []
 with mock.patch.object(glass, "copy_text", lambda text: copied.append(text) or True):
     buttons[0].click()
     buttons[1].click()
-check("the button copies exactly that block", copied == ["for i in range(3):\n    print('<b>hi</b>', i)", "ls -la"], str(copied))
-check("the button says it copied", buttons[0].text() == "Copied")
+    buttons[2].click()
+check("the button copies exactly that block", copied[1:] == ["for i in range(3):\n    print('<b>hi</b>', i)", "ls -la"] and copied[0] == md_reply, str(copied))
+check("the button says it copied", buttons[1].text() == "Copied")
 events.emit("you", "plain one")
 events.emit("jarvis", "Just a sentence, with a <b>tag</b> in it.")
 pump(0.3)
 plain = g.labels[-1]
-check("a plain reply stays plain text, tags and all", plain.textFormat() == Qt.TextFormat.PlainText and plain.text() == "Just a sentence, with a <b>tag</b> in it." and not plain.parentWidget().copybar.isVisibleTo(g))
+check("a plain reply stays plain text, tags and all, with a Copy button", plain.textFormat() == Qt.TextFormat.PlainText and plain.text() == "Just a sentence, with a <b>tag</b> in it." and plain.parentWidget().copybar.isVisibleTo(g))
 check("markdown detection: fences and list lines only", markdown.has_markdown("```x```") and markdown.has_markdown("- a") and markdown.has_markdown("2) b") and not markdown.has_markdown("a - b and 3.5 times"))
 check("an unclosed fence (still streaming) is shown as code", "<pre" in markdown.to_html("Start\n```py\nprint(1)"))
 
