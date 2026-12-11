@@ -6,7 +6,7 @@ from html import escape
 
 from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QFont
-from PyQt6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
+from PyQt6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QScrollArea, QVBoxLayout, QWidget
 
 from .. import design
 
@@ -59,7 +59,7 @@ def value_label(text="", big=False, rich=False):
 def card():
     frame = QFrame()
     frame.setObjectName("card")
-    frame.setStyleSheet(f"QFrame#card {{ background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.10); border-radius: {design.RADIUS['m']}px; }}")
+    frame.setStyleSheet(f"QFrame#card {{ background: {design.CARD}; border: 1px solid rgba(245,245,245,0.08); border-radius: {design.RADIUS['m']}px; }}")
     box = QVBoxLayout(frame)
     box.setContentsMargins(design.SPACE["m"], design.SPACE["m"], design.SPACE["m"], design.SPACE["m"])
     box.setSpacing(design.SPACE["s"])
@@ -99,16 +99,23 @@ def pad(text, width):
     return escape(str(text)) + "&nbsp;" * max(2, width - len(str(text)))
 
 
-class Page(QWidget):
-    """A page of the main window: a column of panels. refresh() runs when the page is shown and every couple of seconds while it is."""
+class Page(QScrollArea):
+    """A page of the main window: a column of panels inside a scroll area, so a tall page scrolls with
+    the mouse wheel instead of clipping. refresh() runs when the page is shown and every couple of
+    seconds while it is. `root` is the layout inside the scroll viewport."""
     heading = ""
 
     def __init__(self, ctx):
         super().__init__()
         self.ctx = ctx
-        self.root = QVBoxLayout(self)
+        self.setWidgetResizable(True)
+        self.setFrameShape(QFrame.Shape.NoFrame)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        inner = QWidget()
+        self.root = QVBoxLayout(inner)
         self.root.setContentsMargins(0, 0, design.SPACE["s"], 0)
         self.root.setSpacing(design.SPACE["m"])
+        self.setWidget(inner)
 
     def refresh(self):
         pass
@@ -150,7 +157,7 @@ class ConfirmBar(QFrame):
     def __init__(self, ctx):
         super().__init__()
         self.setObjectName("confirm")
-        self.setStyleSheet(f"QFrame#confirm {{ background: rgba(255,194,102,0.12); border: 1px solid {design.WARN}; border-radius: {design.RADIUS['s']}px; }}")
+        self.setStyleSheet(f"QFrame#confirm {{ background: rgba(255,152,0,0.12); border: 1px solid {design.WARN}; border-radius: {design.RADIUS['m']}px; }}")
         lay = QHBoxLayout(self)
         self.text = QLabel()
         self.text.setWordWrap(True)

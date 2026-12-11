@@ -113,11 +113,32 @@ def stt_cloud():
 
 def brain_mode():
     """'local_first' (the default: the local model answers, the cloud only when asked or for heavy work), 'hybrid' (cloud first, local backup)
-    or 'offline' (cloud providers are never called). BRAIN_MODE sets it; the older BRAIN=offline still works."""
+    or 'offline' (cloud providers are never called). A mode chosen in the window (settings.json "brain_mode", see set_brain_mode) wins;
+    else BRAIN_MODE sets it; the older BRAIN=offline still works."""
+    saved = str(_settings().get("brain_mode") or "").lower().replace("-", "_")
+    if saved in ("offline", "local_first", "hybrid"):
+        return saved
     mode = get("BRAIN_MODE").lower().replace("-", "_")
     if mode in ("offline", "local_first", "hybrid"):
         return mode
     return "offline" if get("BRAIN").lower() in ("offline", "local") else "local_first"
+
+
+def set_brain_mode(mode):
+    """Save the brain mode chosen in the window (settings.json) and apply it now. Like a model picked on the
+    Models page, the saved choice wins over the .env default from then on."""
+    mode = str(mode or "").lower().replace("-", "_")
+    if mode not in ("offline", "local_first", "hybrid"):
+        raise ValueError(mode)
+    path = DATA / "settings.json"
+    data = _settings()
+    data["brain_mode"] = mode
+    import json
+    tmp = path.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    tmp.replace(path)
+    os.environ["BRAIN_MODE"] = mode
+    return mode
 
 
 def offline():

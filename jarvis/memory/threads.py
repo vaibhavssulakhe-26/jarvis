@@ -14,6 +14,7 @@ KEEP = 400
 SUMMARY_CHARS = 500
 _lock = threading.RLock()
 _cur = {"id": None, "tier": "", "pending": None}
+_unsaved = {}  # blank threads not yet written to disk (no message yet): kept in memory only, never listed
 changed = []
 
 
@@ -45,9 +46,12 @@ def _notify(kind, **info):
 def save(thread):
     thread["updated"] = _stamp()
     jsonfile.write(_path(thread["id"]), thread)
+    _unsaved.pop(thread["id"], None)
 
 
 def load(tid):
+    if tid in _unsaved:
+        return _unsaved[tid]
     data = jsonfile.read(_path(tid), None, dict)
     return data if data and isinstance(data.get("messages"), list) else None
 
@@ -75,17 +79,19 @@ def current():
             t = load(rows[0]["id"]) if rows else None
         if t is None:
             t = _blank()
+            _unsaved[t["id"]] = t
         _cur["id"] = t["id"]
         return t
 
 
 def new_chat():
-    """Start an empty thread. The one being left is mined for facts first (see facts.extract_thread)."""
+    """Start an empty thread (kept in memory only until its first message, so abandoned new chats
+    never clutter the listing as "New chat (0)"). The one being left is mined for facts first (see facts.extract_thread)."""
     with _lock:
         old = current()
         t = _blank()
         _cur["id"] = t["id"]
-        save(t)
+        _unsaved[t["id"]] = t
     _notify("new", id=t["id"], old=old["id"])
     return t
 
@@ -102,6 +108,7 @@ def switch(tid):
 
 def delete(tid):
     with _lock:
+        _unsaved.pop(tid, None)
         try:
             _path(tid).unlink()
         except OSError:

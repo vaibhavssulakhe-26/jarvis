@@ -1,6 +1,6 @@
-"""The default window: a slim edge pill. A status shape and word at the top (a click toggles the microphone), three usage rings from the real
-daily counters, and a gear that opens the glass window. It runs in the voice process and builds the glass window (and through it the globe screen)
-only when asked. Closing the pill quits Jarvis. No always-on-top and no window placement: on X11 the last position is restored, on Wayland the
+"""The default window: a slim MausBot-card edge pill. A status shape and word at the top (a click toggles the microphone), three usage rings from the real
+daily counters, and a gear that opens the main window. It runs in the voice process and builds the main
+window only when asked. Closing the pill quits Jarvis. No always-on-top and no window placement: on X11 the last position is restored, on Wayland the
 window system decides."""
 from PyQt6.QtCore import QRectF, Qt, QTimer
 from PyQt6.QtGui import QAction, QColor, QFont, QGuiApplication, QIcon, QKeySequence, QPainter, QPen, QShortcut
@@ -28,8 +28,8 @@ def ring_data():
         tip = f"Advanced calls today: {used} of {limit} used, {max(0, limit - used)} left"
     else:
         pct, tip = 0.0, "Advanced calls: no daily cap"
-    out.append(_ring("advanced", "ADV", pct, limit > 0, tip))
-    for name, caption, title in (("groq", "GRQ", "Groq"), ("openrouter", "OR", "OpenRouter")):
+    out.append(_ring("advanced", "Advanced", pct, limit > 0, tip))
+    for name, caption, title in (("groq", "Groq", "Groq"), ("openrouter", "OpenRtr", "OpenRouter")):
         row = advanced.spent(name)
         parts = [f"{row[k]:,} of {advanced.cap(name, k):,} {k}" for k in ("tokens", "calls") if advanced.cap(name, k)]
         capped = bool(parts)
@@ -69,8 +69,7 @@ class Ring(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         box = QRectF(6, 3, 40, 40)
-        track = QColor("#ffffff")
-        track.setAlpha(40)
+        track = QColor("#282828")
         p.setPen(QPen(track, 4))
         p.drawEllipse(box)
         if d["capped"] and d["percent"] > 0:
@@ -183,7 +182,8 @@ class Pill(QWidget):
         self.gear.setToolTip("Open the main window")
         self.gear.setAccessibleName("Open the main window")
         self.gear.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.gear.setStyleSheet(design.qss() + f"QToolButton {{ border-radius: 20px; font-size: 18px; padding: 0; }}"
+        self.gear.setStyleSheet(design.qss() + f"QToolButton {{ background: {design.CONTROL}; border: none; border-radius: 20px; font-size: 18px; padding: 0; }}"
+                                f"QToolButton:hover {{ background: #2c2c2c; }}"
                                 f"QToolButton:focus {{ border: 2px solid {design.ACCENT}; padding: 0; }}")
         self.gear.clicked.connect(self.open_glass)
         lay.addWidget(self.gear, 0, Qt.AlignmentFlag.AlignHCenter)
@@ -191,7 +191,7 @@ class Pill(QWidget):
 
     def paintEvent(self, ev):
         p = QPainter(self)
-        p.drawPixmap(0, 0, design.glass(self.width(), self.height(), 26, hot=False))
+        p.drawPixmap(0, 0, design.glass(self.width(), self.height(), 24, hot=False))
         p.end()
 
     # ---------- status ----------
@@ -311,7 +311,10 @@ class Pill(QWidget):
             self.tray = None
             return
         icon_file = config.ROOT / "assets" / "jarvis.png"
-        icon = QIcon(str(icon_file)) if icon_file.exists() else self.style().standardIcon(self.style().StandardPixmap.SP_ComputerIcon)
+        if icon_file.exists():
+            icon = QIcon(str(icon_file))
+        else:
+            icon = QIcon(design.plane_pixmap(64))
         self.setWindowIcon(icon)
         self.tray = QSystemTrayIcon(icon, self)
         menu = QMenu()

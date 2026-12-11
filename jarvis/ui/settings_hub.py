@@ -714,7 +714,9 @@ class SettingsHub(QWidget):
             b = QPushButton(name)
             b.setCheckable(True)
             b.setAccessibleName(name)
-            b.setStyleSheet("QPushButton { text-align: left; padding: 8px 14px; } QPushButton:checked { background: rgba(140,157,255,0.22); border: 1px solid rgba(140,157,255,0.6); }")
+            b.setStyleSheet(f"QPushButton {{ text-align: left; padding: 8px 14px; border-radius: 10px; background: transparent; border: 1px solid transparent; color: {design.DIM}; }}"
+                            f"QPushButton:hover {{ background: rgba(245,245,245,0.06); color: {design.TEXT}; }}"
+                            f"QPushButton:checked {{ background: rgba(245,245,245,0.08); border: 1px solid rgba(245,245,245,0.08); color: {design.TEXT}; }}")
             b.clicked.connect(lambda _=False, k=key: self.show_section(k))
             side.addWidget(b)
             self.buttons[key] = b
@@ -731,15 +733,12 @@ class SettingsHub(QWidget):
         general = GeneralPage()
         self.models = ModelsPage()
         for key, page in (("general", general), ("profile", self.profile), ("memory", self.memory), ("customize", self.customize), ("models", self.models)):
-            if key != "general":
-                holder = QScrollArea()
-                holder.setWidgetResizable(True)
-                holder.setFrameShape(QFrame.Shape.NoFrame)
-                holder.setWidget(page)
-                holder.setStyleSheet("QScrollArea, QScrollArea > QWidget > QWidget { background: transparent; }")
-                widget = holder
-            else:
-                widget = general
+            holder = QScrollArea()
+            holder.setWidgetResizable(True)
+            holder.setFrameShape(QFrame.Shape.NoFrame)
+            holder.setWidget(page)
+            holder.setStyleSheet(f"QScrollArea, QScrollArea > QWidget > QWidget {{ background-color: {design.BG}; }}")
+            widget = holder
             self.pages[key] = page
             self.stack.addWidget(widget)
         self._widgets = {k: self.stack.widget(i) for i, (k, _) in enumerate(SECTIONS)}

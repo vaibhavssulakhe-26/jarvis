@@ -9,9 +9,10 @@ from PyQt6.QtWidgets import QApplication, QLabel, QLineEdit, QVBoxLayout, QWidge
 from ..core import state
 
 WAIT = 3.0
-QSS = ("QWidget { background: #0b0d10; color: #ffd9a0; font-size: 15px; } "
-       "QLineEdit { border: 1px solid #ff9a1f; padding: 8px 10px; } QLineEdit:focus { border: 1px solid #2ee6d6; } "
-       "QLabel { color: #6f6250; font-size: 12px; }")
+QSS = ("QWidget { background: #121212; color: #f5f5f5; font-family: Geist, Inter, 'Noto Sans', sans-serif; font-size: 15px; } "
+       "QLineEdit { background: #1b1b1b; border: 1px solid #2a2a2a; border-radius: 20px; padding: 10px 16px; color: #f5f5f5; } "
+       "QLineEdit:focus { border: 2px solid #459ffe; } "
+       "QLabel { color: #a8a8a8; font-size: 12px; }")
 
 
 def submit(text):

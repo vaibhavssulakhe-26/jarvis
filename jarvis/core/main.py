@@ -476,6 +476,9 @@ DIRECT = [
     (re.compile(r"^(?:please )?(?:read|summari[sz]e) (?:this|the) (?:page|article|site|website)$", re.I), "browse_read", lambda m: {}, lambda: browser.active()),
     (re.compile(r"^(?:please )?(?:go back|back)$|^browser back$|^go back a page$", re.I), "browse_back", lambda m: {},
      lambda: browser.active() and not mpvctl.running()),
+    (re.compile(r"^(?:please )?(?:open|start) (?:a )?(?:new )?tab (?:with|to|for|on) ((?:[a-z0-9-]+\.)+[a-z]{2,}(?:/\S*)?)$", re.I), "browse_open", lambda m: {"target": m.group(1)}, lambda: browser.ready()),
+    (re.compile(r"^(?:please )?(?:open|start) (?:a )?(?:new )?tab (?:with|to|for|on) (google|youtube|github|wikipedia|stack ?overflow)$", re.I), "browse_open", lambda m: {"target": m.group(1)}, lambda: browser.ready()),
+    (re.compile(r"^(?:please )?(?:open|start) (?:a )?(?:new )?tab (?:with|to|for|on) (.+)$", re.I), "browse_search", lambda m: {"query": m.group(1), "site": ""}, lambda: browser.ready()),
     (re.compile(r"^(?:please )?(?:new|open a new) tab$", re.I), "new_tab", lambda m: {}, lambda: browser.ready()),
     (re.compile(r"^(?:please )?close (?:the |this )?tab$", re.I), "close_tab", lambda m: {}, lambda: browser.active()),
     (re.compile(r"^(?:please )?close (?:the )?browser$", re.I), "close_browser", lambda m: {}, lambda: browser.active()),
@@ -961,8 +964,9 @@ def main():
         return
     utf8_streams()
     if "--text" not in sys.argv and "--no-ui" not in sys.argv:
-        from ..ui import pill
-        return pill.run()
+        from ..ui import app as ui_app
+        from ..ui.glass import Glass
+        return ui_app.run(lambda: Glass(None))
     start()
     if "--text" in sys.argv:
         print("text mode: type a command, Ctrl+C to stop")

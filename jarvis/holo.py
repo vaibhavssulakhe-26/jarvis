@@ -1,5 +1,5 @@
 """The holo viewer from handctl, driven through its own bridge.py (a Unix socket in $XDG_RUNTIME_DIR/handctl, local only). Jarvis never talks on that socket
-itself: it runs `<HANDCTL_DIR>/.venv/bin/python bridge.py load NAME|reset|close`. To start the viewer it runs handctl's hand_mouse.py --holo itself (bridge.py open
+itself: it runs `<HANDCTL_DIR>/.venv/bin/python bridge.py load NAME|reset|close`. To start the viewer it runs handctl's hand_mouse.py itself (bridge.py open
 throws the viewer's error output away), keeps stderr in a private log and reports the first useful line of it if the viewer does not come up; without
 hand_mouse.py it falls back to `bridge.py open`. The viewer only loads files from handctl's models folder by name, so a model
 made by Jarvis is linked there as jarvis-<name>.stl (a symlink to models/<name>/model.stl, nothing is copied). The viewer reads that folder once at start, so a new
@@ -121,7 +121,7 @@ def _log_path():
 def _spawn():
     """Start the viewer directly, its error output going to a private log, so a failure can be read back. (bridge.py open discards it.)"""
     with open(_log_path(), "w", encoding="utf-8") as log:
-        return subprocess.Popen([str(python()), str(home() / VIEWER_SCRIPT), "--holo"], cwd=home(), stdin=subprocess.DEVNULL,
+        return subprocess.Popen([str(python()), str(home() / VIEWER_SCRIPT)], cwd=home(), stdin=subprocess.DEVNULL,
                                 stdout=subprocess.DEVNULL, stderr=log, start_new_session=True)
 
 

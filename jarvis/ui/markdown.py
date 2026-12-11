@@ -7,8 +7,8 @@ FENCE = re.compile(r"```[ \t]*([\w+#.-]*)[ \t]*\n?(.*?)(?:```|\Z)", re.S)
 LIST_LINE = re.compile(r"^[ \t]*(?:([-*•])|(\d{1,3})[.)])[ \t]+(\S.*)$")
 BOLD = re.compile(r"\*\*(?=\S)(.+?)(?<=\S)\*\*")
 CODE = re.compile(r"`([^`\n]+)`")
-CODE_STYLE = "background-color:rgba(0,0,0,0.35); font-family:monospace; white-space:pre;"
-INLINE_STYLE = "background-color:rgba(0,0,0,0.25); font-family:monospace;"
+CODE_STYLE = "background-color:#0e0e0e; color:#f5f5f5; font-family:monospace; white-space:pre; padding:8px; border-radius:8px;"
+INLINE_STYLE = "background-color:rgba(245,245,245,0.10); color:#f5f5f5; font-family:monospace;"
 
 
 def has_markdown(text):

@@ -1,33 +1,45 @@
-"""The design system of the pill and the main window: tokens (colour, spacing, radius, motion), the pre-rendered glass surfaces, the saved look (accent,
-background, chat size) and the low power and reduced motion switches. Every colour of the windows comes from here."""
-import random
+"""The design system of the pill and the main window, in the MausBot style: flat near-black surfaces
+(#121212 app, #0e0e0e panel, #1f1f1f cards/composer), hairline edges, Geist/Inter type, blue accent
+#1084fe. Tokens (colour, spacing, radius, motion), the pre-rendered flat surfaces, the saved look
+(accent, background, chat size) and the low power and reduced motion switches. Every colour of the
+windows comes from here."""
 
-from PyQt6.QtCore import QEasingCurve, QPointF, QRectF, Qt
-from PyQt6.QtGui import QColor, QFont, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap
+from PyQt6.QtCore import QEasingCurve, QRectF, Qt
+from PyQt6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen, QPixmap
 from ..core.errors import swallowed
 
-BG = "#06070b"
-BG_DEPTH = "#161a45"
-PANEL = "#10121c"
-TEXT = "#e9ecf8"
-DIM = "#9aa2c0"
-ACCENT = "#8c9dff"
+# MausBot palette (measured from the MausBot app: --color-app/-panel/-card/-composer/-ink/-accent).
+BG = "#121212"
+BG_DEPTH = "#121212"
+PANEL = "#0e0e0e"
+CARD = "#1f1f1f"
+INSET = "#1b1b1b"
+ROW = "#1c1c1c"
+RAISED = "#202020"
+CONTROL = "#282828"
+COMPOSER_RING = "#2a2a2a"
+TEXT = "#f5f5f5"
+DIM = "#a8a8a8"
+FAINT = "#939393"
+ACCENT = "#1084fe"
+ACCENT_TEXT = "#7fc0ff"
+FOCUS = "#459ffe"
 ON_ACCENT = "#06070b"
-OK = "#5fe3a1"
-WARN = "#ffc266"
-ERROR = "#ff7a88"
-OFFLINE = "#8189a6"
+OK = "#38d591"
+WARN = "#ff9800"
+ERROR = "#ff5667"
+OFFLINE = "#939393"
 MIN_CONTRAST = 4.5
 
 SPACE = {"xs": 4, "s": 8, "m": 16, "l": 24, "xl": 40}
-RADIUS = {"s": 8, "m": 14, "l": 22}
+RADIUS = {"s": 8, "m": 12, "l": 14}
 MOTION = {"fast": 120, "base": 240, "slow": 520}
 EASE = QEasingCurve.Type.OutCubic
-FONT_FAMILIES = ["Inter", "Noto Sans", "Cantarell", "DejaVu Sans", "sans-serif"]
+FONT_FAMILIES = ["Geist", "Geist Variable", "Inter", "Noto Sans", "Cantarell", "DejaVu Sans", "sans-serif"]
 MIN_WIDTH, MIN_HEIGHT = 720, 460
 
 
-def font(size=11, weight=QFont.Weight.Light):
+def font(size=11, weight=QFont.Weight.Normal):
     f = QFont()
     f.setFamilies(FONT_FAMILIES)
     f.setPixelSize(size)
@@ -62,17 +74,19 @@ def readable(colour, background=None, ratio=MIN_CONTRAST + 0.1):
     return c
 
 
-ACCENT_DEFAULT = "#8c9dff"
-ACCENT_PRESETS = {"Indigo": "#8c9dff", "Sky": "#4cc2ff", "Mint": "#4de3b0", "Amber": "#ffb84d", "Rose": "#ff7aa8", "Violet": "#b48cff"}
+ACCENT_DEFAULT = "#1084fe"
+ACCENT_PRESETS = {"MausBot": "#1084fe", "Sky": "#4cc2ff", "Mint": "#4de3b0", "Amber": "#ffb84d", "Rose": "#ff7aa8", "Violet": "#b48cff"}
+# Flat MausBot-dark backgrounds: the keys stay so saved settings and old choices still resolve,
+# but every value is now a near-black MausBot surface (no gradient washes).
 BACKGROUNDS = {
-    "indigo": {"label": "Indigo depth", "bg": "#06070b", "depth": "#161a45", "panel": "#10121c"},
-    "graphite": {"label": "Graphite", "bg": "#08090b", "depth": "#22252d", "panel": "#111317"},
-    "ocean": {"label": "Deep ocean", "bg": "#050a12", "depth": "#0e2e4d", "panel": "#0b1520"},
-    "plum": {"label": "Plum", "bg": "#0a0710", "depth": "#34154a", "panel": "#140e1c"},
-    "black": {"label": "Pure black", "bg": "#000000", "depth": "#0b0c18", "panel": "#0c0c10"},
+    "indigo": {"label": "MausBot Dark", "bg": "#121212", "depth": "#121212", "panel": "#0e0e0e"},
+    "graphite": {"label": "MausBot Graphite", "bg": "#111111", "depth": "#111111", "panel": "#0d0d0d"},
+    "ocean": {"label": "MausBot Ocean", "bg": "#0f1216", "depth": "#0f1216", "panel": "#0c0e11"},
+    "plum": {"label": "MausBot Plum", "bg": "#131114", "depth": "#131114", "panel": "#0f0d10"},
+    "black": {"label": "MausBot Black", "bg": "#0a0a0a", "depth": "#0a0a0a", "panel": "#080808"},
 }
 THEMES = {
-    "indigo": {"label": "Indigo (default)", "accent": "#8c9dff", "background": "indigo", "classic": "ice"},
+    "indigo": {"label": "MausBot (default)", "accent": "#1084fe", "background": "indigo", "classic": "ice"},
     "ocean": {"label": "Ocean", "accent": "#4cc2ff", "background": "ocean", "classic": "cyan"},
     "forest": {"label": "Forest", "accent": "#4de3b0", "background": "graphite", "classic": "green"},
     "ember": {"label": "Ember", "accent": "#ffb84d", "background": "black", "classic": "amber"},
@@ -142,29 +156,33 @@ def apply_theme(key):
 
 
 def pages_qss():
-    """Dark glass for the widgets the older page style leaves white: tables, plain text boxes, headers, check boxes and drop-down lists."""
+    """MausBot-dark surfaces for the widgets the older page style leaves white: tables, plain text
+    boxes, headers, check boxes and drop-down lists."""
     return f"""
-    QTableWidget, QPlainTextEdit {{ background: rgba(255,255,255,0.04); color: {TEXT}; border: 1px solid rgba(255,255,255,0.12); border-radius: {RADIUS['s']}px;
-        gridline-color: rgba(255,255,255,0.06); selection-background-color: rgba(140,157,255,0.30); selection-color: {TEXT}; }}
+    QTableWidget, QPlainTextEdit {{ background: {INSET}; color: {TEXT}; border: 1px solid rgba(245,245,245,0.08); border-radius: {RADIUS['s']}px;
+        gridline-color: rgba(245,245,245,0.06); selection-background-color: rgba(16,132,254,0.35); selection-color: {TEXT}; }}
     QTableWidget::item {{ padding: 4px 8px; }}
-    QTableWidget::item:selected {{ background: rgba(140,157,255,0.30); color: {TEXT}; }}
-    QHeaderView::section {{ background: transparent; color: {DIM}; border: none; border-bottom: 1px solid rgba(255,255,255,0.12); padding: 6px 8px; }}
+    QTableWidget::item:selected {{ background: rgba(16,132,254,0.35); color: {TEXT}; }}
+    QHeaderView::section {{ background: transparent; color: {DIM}; border: none; border-bottom: 1px solid rgba(245,245,245,0.08); padding: 6px 8px; }}
     QTableCornerButton::section {{ background: transparent; border: none; }}
-    QCheckBox::indicator {{ width: 16px; height: 16px; border-radius: 4px; border: 1px solid rgba(255,255,255,0.45); background: transparent; }}
+    QCheckBox::indicator {{ width: 16px; height: 16px; border-radius: 4px; border: 1px solid rgba(245,245,245,0.45); background: transparent; }}
     QCheckBox::indicator:checked {{ background: {ACCENT}; border: 1px solid {ACCENT}; }}
     QCheckBox::indicator:focus {{ border: 2px solid {ACCENT}; }}
-    QComboBox QAbstractItemView {{ background: {PANEL}; color: {TEXT}; border: 1px solid rgba(255,255,255,0.2); selection-background-color: rgba(140,157,255,0.30); }}
-    QComboBox {{ background: rgba(255,255,255,0.05); color: {TEXT}; border: 1px solid rgba(255,255,255,0.14); border-radius: {RADIUS['s']}px; padding: 5px 10px; }}
+    QComboBox QAbstractItemView {{ background: #1f1f1f; color: {TEXT}; border: 1px solid rgba(245,245,245,0.12); selection-background-color: rgba(16,132,254,0.35); }}
+    QComboBox {{ background: {INSET}; color: {TEXT}; border: 1px solid rgba(245,245,245,0.08); border-radius: {RADIUS['s']}px; padding: 5px 10px; }}
     QComboBox:focus, QPlainTextEdit:focus, QTableWidget:focus {{ border: 2px solid {ACCENT}; }}
+    QSlider::groove:horizontal {{ height: 4px; background: {CONTROL}; border-radius: 2px; }}
+    QSlider::handle:horizontal {{ width: 14px; height: 14px; margin: -5px 0; border-radius: 7px; background: {TEXT}; border: none; }}
+    QSlider::sub-page:horizontal {{ background: {ACCENT}; border-radius: 2px; }}
+    QProgressBar {{ background: {CONTROL}; border: none; border-radius: 6px; height: 12px; color: {TEXT}; }}
+    QProgressBar::chunk {{ background: {ACCENT}; border-radius: 6px; }}
     """
 
 
 def chat_qss():
-    """Style for the chat bubbles: text size and spacing."""
+    """Style for the chat bubbles: text size. Spacing lives in the bubble layout, set per role."""
     c = settings()["chat"]
-    pad = 6 if c["density"] == "compact" else 12
-    return (f"QFrame#user QLabel, QFrame#bot QLabel {{ font-size: {c['size']}pt; }} "
-            f"QFrame#user, QFrame#bot {{ padding: {pad}px; }}")
+    return f"QFrame#user QLabel, QFrame#bot QLabel {{ font-size: {c['size']}pt; }}"
 
 
 def contrast_pairs():
@@ -236,43 +254,36 @@ _cache = {"glass": {}}
 
 
 def glass(w, h, radius=RADIUS["m"], hot=False):
-    """A floating panel: faint fill, one soft border, a thin top highlight. Rendered once per size; nothing blurs live."""
+    """A MausBot card surface: flat #1f1f1f fill with one hairline border. Rendered once per size."""
     key = (w, h, radius, hot, version[0])
     cache = _cache["glass"]
     if key in cache:
         return cache[key]
-    if len(cache) > 48:
+    if len(cache) > 6:
         cache.clear()
     pm = QPixmap(max(1, w), max(1, h))
     pm.fill(Qt.GlobalColor.transparent)
+    if pm.isNull():  # out of memory: painting a null pixmap is a Qt fatal, an empty one is harmless
+        return pm
     p = QPainter(pm)
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
     r = QRectF(0.5, 0.5, w - 1, h - 1)
-    fill = QLinearGradient(0, 0, 0, h)
-    top, bottom = QColor(PANEL), QColor(PANEL)
-    top.setAlpha(235 if hot else 215)
-    bottom.setAlpha(250 if hot else 235)
-    fill.setColorAt(0, top)
-    fill.setColorAt(1, bottom)
-    p.setBrush(fill)
-    edge = QColor(ACCENT if hot else "#ffffff")
-    edge.setAlpha(120 if hot else 34)
+    p.setBrush(QColor(CARD))
+    edge = QColor("#ffffff")
+    edge.setAlpha(31)  # MausBot --color-edge: ink at 12%
     p.setPen(QPen(edge, 1))
     p.drawRoundedRect(r, radius, radius)
-    shine = QColor("#ffffff")
-    shine.setAlpha(14)
-    p.setPen(QPen(shine, 1))
-    p.drawLine(QPointF(radius, 1.5), QPointF(w - radius, 1.5))
     p.end()
     cache[key] = pm
     return pm
 
-# the edge pill and the glass window: sizes, the two warning thresholds for the usage rings, and the translucent surface
-PILL_SIZE = (64, 288)
+# the edge pill and the main window: sizes and the two warning thresholds for the usage rings.
+# The window surface is solid MausBot app black (alpha 255), so text contrast never depends on the desktop.
+PILL_SIZE = (84, 288)
 GLASS_SIZE = (1180, 700)
-GLASS_MENU = {"wide": 360, "narrow": 72}
+GLASS_MENU = {"wide": 308, "narrow": 56}
 RING_WARN, RING_FULL = 80, 100
-GLASS_ALPHA = 238
+GLASS_ALPHA = 255
 
 
 def ring_colour(percent, capped=True):
@@ -283,37 +294,25 @@ def ring_colour(percent, capped=True):
 
 
 def glass_surface(w, h, radius=RADIUS["l"]):
-    """The translucent window body: a dark vertical gradient tinted with the background depth colour, a light grain and a thin border.
-    Rendered once per size and look; there is no live blur."""
+    """The window body: solid MausBot app black (#121212) filling the whole window, hairline edge.
+    The main window is opaque now (like MausBot's app window), so radius is ignored."""
     key = ("surface", w, h, radius, version[0])
     cache = _cache["glass"]
     if key in cache:
         return cache[key]
-    if len(cache) > 48:
+    if len(cache) > 6:
         cache.clear()
     pm = QPixmap(max(1, w), max(1, h))
     pm.fill(Qt.GlobalColor.transparent)
+    if pm.isNull():
+        return pm
     p = QPainter(pm)
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
     path = QPainterPath()
-    path.addRoundedRect(QRectF(0.5, 0.5, w - 1, h - 1), radius, radius)
-    fill = QLinearGradient(0, 0, w * 0.4, h)
-    top, bottom = QColor(BG_DEPTH), QColor(BG)
-    top.setAlpha(GLASS_ALPHA)
-    bottom.setAlpha(GLASS_ALPHA)
-    fill.setColorAt(0, top)
-    fill.setColorAt(1, bottom)
-    p.fillPath(path, fill)
-    p.setClipPath(path)
-    grain = QColor("#ffffff")
-    rng = random.Random(7)
-    for _ in range(int(w * h / 90)):
-        grain.setAlpha(rng.randint(3, 9))
-        p.setPen(grain)
-        p.drawPoint(rng.randrange(w), rng.randrange(h))
-    p.setClipping(False)
+    path.addRect(QRectF(0.5, 0.5, w - 1, h - 1))
+    p.fillPath(path, QColor(BG))
     edge = QColor("#ffffff")
-    edge.setAlpha(40)
+    edge.setAlpha(31)
     p.setPen(QPen(edge, 1))
     p.drawPath(path)
     p.end()
@@ -322,21 +321,54 @@ def glass_surface(w, h, radius=RADIUS["l"]):
 
 
 
+def plane_pixmap(size=64, colour="#f5f5f5", accent="#1084fe"):
+    """A paper plane pointing right and slightly up, the bot avatar. Drawn once per size/colour."""
+    pm = QPixmap(max(1, int(size)), max(1, int(size)))
+    pm.fill(Qt.GlobalColor.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    s = size / 100.0
+    p.scale(s, s)
+
+    def poly(points, colour):
+        path = QPainterPath()
+        path.moveTo(*points[0])
+        for pt in points[1:]:
+            path.lineTo(*pt)
+        path.closeSubpath()
+        p.fillPath(path, QColor(colour))
+
+    poly([(6, 36), (94, 24), (38, 84), (30, 58)], colour)          # outer wing
+    poly([(38, 84), (44, 54), (94, 24)], accent)                  # fold
+    poly([(94, 24), (30, 58), (44, 54)], "#c9ccd4")               # inner shading
+    p.end()
+    return pm
+
+
 def qss():
-    """Chrome shared by the shell: flat glass buttons and a clearly visible focus ring."""
+    """Chrome shared by the shell, MausBot style: flat controls, hairline borders, a clear focus ring,
+    thin dark scrollbars."""
     return f"""
-    QWidget {{ color: {TEXT}; font-family: "Inter", "Noto Sans", "Cantarell", sans-serif; font-weight: 300; }}
-    QPushButton, QToolButton {{ background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.12); border-radius: {RADIUS['s']}px;
+    QWidget {{ color: {TEXT}; font-family: "Geist", "Inter", "Noto Sans", "Cantarell", sans-serif; font-weight: 400; }}
+    QPushButton, QToolButton {{ background: {CONTROL}; border: 1px solid transparent; border-radius: {RADIUS['s']}px;
         padding: 6px 14px; color: {TEXT}; }}
-    QPushButton:hover, QToolButton:hover {{ background: rgba(255,255,255,0.10); }}
+    QPushButton:hover, QToolButton:hover {{ background: #2c2c2c; }}
+    QPushButton:pressed, QToolButton:pressed {{ background: {RAISED}; }}
     QPushButton:focus, QToolButton:focus {{ border: 2px solid {ACCENT}; padding: 5px 13px; }}
-    QLineEdit {{ background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.14); border-radius: {RADIUS['s']}px; padding: 8px 12px;
+    QPushButton:disabled, QToolButton:disabled {{ color: {FAINT}; background: {INSET}; }}
+    QLineEdit {{ background: {INSET}; border: 1px solid rgba(245,245,245,0.08); border-radius: 10px; padding: 8px 12px;
         color: {TEXT}; selection-background-color: {ACCENT}; selection-color: {ON_ACCENT}; }}
     QLineEdit:focus {{ border: 2px solid {ACCENT}; padding: 7px 11px; }}
     QListWidget {{ background: transparent; border: none; outline: none; }}
-    QListWidget::item {{ padding: 8px 12px; border-radius: {RADIUS['s']}px; color: {TEXT}; }}
-    QListWidget::item:selected {{ background: rgba(140,157,255,0.20); color: {TEXT}; border: 1px solid {ACCENT}; }}
+    QListWidget::item {{ padding: 8px 12px; border-radius: 10px; color: {TEXT}; }}
+    QListWidget::item:selected {{ background: rgba(245,245,245,0.08); color: {TEXT}; border: 1px solid rgba(245,245,245,0.08); }}
+    QListWidget::item:hover {{ background: rgba(245,245,245,0.04); }}
     QLabel#dim {{ color: {DIM}; }}
+    QScrollBar:vertical {{ background: transparent; width: 10px; margin: 2px; }}
+    QScrollBar:horizontal {{ background: transparent; height: 10px; margin: 2px; }}
+    QScrollBar::handle:vertical, QScrollBar::handle:horizontal {{ background: #3d3d3d; border-radius: 4px; min-height: 24px; min-width: 24px; }}
+    QScrollBar::handle:vertical:hover, QScrollBar::handle:horizontal:hover {{ background: #555555; }}
+    QScrollBar::add-line, QScrollBar::sub-line, QScrollBar::add-page, QScrollBar::sub-page {{ background: transparent; border: none; height: 0; width: 0; }}
     """
 
 

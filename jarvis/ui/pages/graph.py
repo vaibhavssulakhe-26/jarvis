@@ -3,7 +3,7 @@ import math
 import random
 import re
 
-from PyQt6.QtCore import QPointF, Qt, pyqtSignal
+from PyQt6.QtCore import QPointF, QRectF, Qt, pyqtSignal
 from PyQt6.QtGui import QColor, QPainter, QPen
 from PyQt6.QtWidgets import QWidget
 
@@ -30,6 +30,7 @@ class MemoryGraph(QWidget):
         self.nodes, self.edges, self.match, self.selected = [], [], set(), None
         self.setMinimumSize(320, 240)
         self.setAccessibleName("Note graph")
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
 
     def load(self, notes, limit=60):
         """notes: list of (name, text). Builds the keyword links and a settled layout."""
@@ -77,13 +78,19 @@ class MemoryGraph(QWidget):
     def mousePressEvent(self, ev):
         for i, n in enumerate(self.nodes):
             x, y = self._pos(n)
-            if (ev.position().x() - x) ** 2 + (ev.position().y() - y) ** 2 < 100:
+            if (ev.position().x() - x) ** 2 + (ev.position().y() - y) ** 2 < 400:
                 self.selected = i
                 self.update()
                 self.opened.emit(n["name"])
                 return
 
     def paintEvent(self, ev):
+        try:
+            self._paint(ev)
+        except Exception:
+            pass  # a paint failure must never take the whole app down
+
+    def _paint(self, ev):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         accent = QColor(design.ACCENT)
@@ -103,10 +110,14 @@ class MemoryGraph(QWidget):
             halo.setAlpha(60 if hot or i == self.selected else 30)
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(halo)
-            p.drawEllipse(QPointF(x, y), 12 if hot else 8, 12 if hot else 8)
+            p.drawEllipse(QPointF(x, y), 15 if hot else 11, 15 if hot else 11)
             p.setBrush(QColor(design.WARN if hot else accent))
-            p.drawEllipse(QPointF(x, y), 3.5, 3.5)
+            p.drawEllipse(QPointF(x, y), 5, 5)
             if hot or i == self.selected or len(self.nodes) <= 14:
-                p.setPen(QColor(design.TEXT if hot or i == self.selected else design.DIM))
-                p.setFont(mono(8))
+                p.setPen(QColor(design.TEXT))
+                p.setFont(mono(10))
                 p.drawText(QPointF(x + 7, y - 6), self.nodes[i]["name"][:22])
+        p.setPen(QColor(design.DIM))
+        p.setFont(mono(9))
+        p.drawText(QRectF(self.rect()).adjusted(8, -26, -8, -6), Qt.AlignmentFlag.AlignBottom | Qt.AlignmentFlag.AlignHCenter,
+                   "Click a dot to open that note · lines join notes that share topics")

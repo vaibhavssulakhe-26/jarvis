@@ -46,7 +46,19 @@ class Entry(QPlainTextEdit):
         self.setTabChangesFocus(True)
         self.setPlaceholderText("Ask Jarvis, or type @ for modes")
         self.setFixedHeight(40)
+        self.textChanged.connect(self._fit)
+        self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.setAccessibleName("Ask Jarvis")
+
+    def _fit(self):
+        """Grow with the text (40 to 120px), shrink back when it clears - like a chat compose box."""
+        try:
+            lines = max(1, self.document().lineCount())
+        except Exception:
+            lines = max(1, self.document().blockCount())
+        height = min(120, max(40, lines * self.fontMetrics().lineSpacing() + 30))
+        if height != self.height():
+            self.setFixedHeight(height)
 
     def keyPressEvent(self, ev):
         key, mods = ev.key(), ev.modifiers()
