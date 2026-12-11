@@ -46,6 +46,10 @@ A personal voice assistant that runs locally on Linux. Talk to it, it listens, t
 - The main window (the gear on the pill) has a menu: Home and Chat (the conversation, with files dropped on it, the @ modes, Talk and STOP), Notes (graph, search, remembered facts), Models, 3D (your models, their versions and checks, hand-off to the slicer), Media,
   Code, Web, Study and Jobs (when switched on), Settings, and Activity and Stats in the footer. Ctrl+K searches the menu and every feature; Esc, Alt-free keyboard use and visible focus rings work throughout. Closing it returns to the pill.
 
+## Multi-agent team (optional, `TEAM=on`)
+
+One goal in, a specialist pipeline out (design: `docs/MULTI_AGENT.md`): "make a video about X" or "team research X" runs researcher (cited findings) -> planner (script/plan) -> builder (deliverable content) -> reviewer (Hermes first; REWORK loops back with notes, max 2) -> archivist. Each role tries its engine chain (hermes, claude, codex, grok, opencode, ollama) with timeouts and process-group kills, prompts are redacted and bounded, failures are written to lessons that feed the next run, and anything it cannot finish pauses with an alert for you. It never publishes, uploads, deletes, or overwrites approved work: videos land in the team outbox classified REVIEW_BEFORE_POSTING. Set `TEAM=on` in `.env`, or run `python -m jarvis.brain.team "goal" --kind video --dry-run` to see the packet first.
+
 ## Job-search helper (optional, `JOBS=on`)
 
 Everything is local files in `data/` (git-ignored): `jobs.json` (tracker), `profile.md` (your base resume text, which you write), `job-suggestions.json`,

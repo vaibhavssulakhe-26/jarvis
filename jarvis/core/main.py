@@ -259,7 +259,15 @@ def _waiting():
 
 
 LANG_VERBS = ("speak", "talk", "reply", "respond", "answer", "write", "chat")
+
+
 DIRECT = [
+    (re.compile(r"^(?:please )?(?:activate|run|open|make|create|generate)?\s*higgsfield\b(.*)$", re.I), "higgsfield_job",
+     lambda m: {"prompt": m.group(0)}),
+    (re.compile(r"^(?:please )?ask (codex|grok|claude|opencode|hermes|ollama) to (.+)$", re.I), "ask_agent",
+     lambda m: {"agent": m.group(1).lower(), "goal": m.group(2)}),
+    (re.compile(r"^(?:which|what) engines?\b.*$|^engines? (?:ready|status|health)\b.*$|^(?:please )?(?:how (?:to|do i|can i) (?:activate|start|run|enable|use)|(?:activate|start|run|enable) (?:the )?engines?)\b.*$", re.I), "team_health",
+     lambda m: {}),
     (re.compile(r"^(?:please )?(?:(?:switch|change|go|swap) (?:over )?to|(?:use|enable|start|turn on|activate|open|launch|ask|is|are you using)) (?:the )?hermes"
                 r"(?: agent| provider| brain| mode| fallback| on| enabled)?$", re.I), "hermes_info", lambda m: {}),
     (re.compile(r"^(?:please )?(?:(?:can you |could you |will you )?(?:speak|talk|reply|respond|answer|write|chat)(?: to me| back)? (?:in|using)|"

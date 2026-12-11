@@ -75,3 +75,5 @@ failure_check
 systemd_check linux
 clock_check
 redact_check
+team_check
+dispatch_check

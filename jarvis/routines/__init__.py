@@ -12,18 +12,19 @@ from datetime import datetime, timedelta
 from ..core import config, jsonfile
 
 LINE = re.compile(r"^\s*[-*]\s*(briefing-time|digest-time|\d{1,2}:\d{2})\s*\|\s*([^|]+?)\s*\|\s*(.+?)\s*$")
-ACTIONS = (("maildigest", r"e-?mail digest|mail digest|inbox digest"), ("briefing", r"brief|morning|digest"), ("reindex", r"re-?index|index|notes"), ("triage", r"triage|inbox|e-?mail|mail"))
+ACTIONS = (("teamreview", r"team review|daily review|self.?improv|improve itself"), ("maildigest", r"e-?mail digest|mail digest|inbox digest"), ("briefing", r"brief|morning|digest"), ("reindex", r"re-?index|index|notes"), ("triage", r"triage|inbox|e-?mail|mail"))
 DEFAULT_FILE = """# Routines
 
 One routine per line: `- HH:MM | name | instruction`. Edit this file freely.
 `briefing-time` as the time means BRIEFING_TIME from .env (08:00 if unset).
 `digest-time` means EMAIL_DIGEST_TIME from .env (18:00 if unset).
-Instructions Jarvis understands: briefing (build the morning briefing), email digest (sort the last day of mail, read only), triage (rank unread email, read only), reindex (notes and PDFs).
+Instructions Jarvis understands: briefing (build the morning briefing), email digest (sort the last day of mail, read only), triage (rank unread email, read only), reindex (notes and PDFs), team review (daily self-review of the agent team: lessons, usage, proposed fixes - read only).
 
 - briefing-time | morning briefing | build the morning briefing
 - digest-time | email digest | sort the last day of email and send the digest
 - 23:00 | nightly inbox triage | triage unread email and save the result
 - 23:30 | nightly notes reindex | reindex notes and PDFs
+- 07:30 | daily team review | team review and self improvement report
 """
 
 
@@ -88,7 +89,7 @@ def add(when, name, instruction):
     if not re.fullmatch(r"\d{1,2}:\d{2}", when) or int(when.split(":")[0]) > 23 or int(when.split(":")[1]) > 59:
         raise ValueError("That time does not look right.")
     if action_of(name + " " + instruction) is None:
-        raise ValueError("I can schedule a briefing, an email digest, an inbox triage or a notes reindex.")
+        raise ValueError("I can schedule a briefing, an email digest, an inbox triage, a notes reindex or a daily team review.")
     name = re.sub(r"[|\n]", " ", name).strip()[:40] or "routine"
     instruction = re.sub(r"[|\n]", " ", instruction).strip()[:120]
     if any(r["name"].lower() == name.lower() for r in load()):
@@ -155,6 +156,11 @@ def due(now=None, state=None):
 def execute(routine):
     """Run one routine and return a short result line. Nothing here sends, deletes or moves mail."""
     action = routine["action"]
+    if action == "teamreview":
+        from ..brain import dispatch, team
+        if not team.enabled():
+            return "team review skipped (team is off)"
+        return f"team review saved ({dispatch.daily_review()})"
     if action == "briefing":
         from . import morning
         result = morning.build()

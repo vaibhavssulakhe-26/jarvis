@@ -47,10 +47,15 @@ def run_benchmark(args):
     return f"{summary['passed']} of {summary['total']} phrases routed correctly, average {summary['avg_ms']} milliseconds, slowest typical {summary['p95_ms']}."
 
 
-@tool("hermes_info", 'args {} - say what Hermes is (an optional fallback brain, not an app) and whether it is on; for "switch to hermes", "use hermes", "is hermes on"')
+@tool("hermes_info", 'args {} - say what Hermes is (the installed agent that reviews team work, and an optional fallback brain) and whether each part is on; for "switch to hermes", "use hermes", "is hermes on", "do you have access to hermes"')
 def hermes_info(args):
-    if not hermes.enabled():
-        return "Hermes is not an app, it is an optional fallback brain that answers when the cloud brains are limited. To turn it on, put HERMES=on in the .env file and restart me."
+    from ..brain import team as team_mod
     if not hermes.available():
-        return "Hermes is switched on, but the hermes command is not installed, so it cannot answer yet."
-    return "Hermes is on. It is not an app, it answers only when Groq and OpenRouter cannot."
+        return "Hermes is not installed on this laptop, so neither the team reviewer nor the fallback brain can use it."
+    lines = ["Yes, I have Hermes: it is the installed agent that reviews the team's work before anything is finished, and it can also answer as a fallback brain when Groq and OpenRouter cannot.",
+             f"The team reviewer is {'on' if team_mod.enabled() else 'off'} (TEAM in .env)."]
+    if hermes.enabled():
+        lines.append("The fallback brain switch (HERMES=on) is also on.")
+    else:
+        lines.append("The fallback brain switch is off; put HERMES=on in .env and restart me to also use it as a chat brain.")
+    return " ".join(lines)

@@ -36,7 +36,7 @@ def list_routines(args):
     return "You have " + ", ".join(f"{r['name']} at {r['time']}" for r in rows[:4]) + (f", and {len(rows) - 4} more." if len(rows) > 4 else ".")
 
 
-@tool("add_routine", 'args {"text": "<time and what to do>"} - add a scheduled routine such as a briefing, inbox triage or notes reindex; for "add routine at 9 pm reindex my notes"')
+@tool("add_routine", 'args {"text": "<time and what to do>"} - add a scheduled routine such as a briefing, inbox triage, notes reindex or daily team review; for "add routine at 9 pm reindex my notes"')
 def add_routine(args):
     text = " ".join(str(args.get("text") or "").split())
     when, rest = parse_when(text)

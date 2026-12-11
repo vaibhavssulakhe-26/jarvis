@@ -137,7 +137,10 @@ check("calendar: only GET is ever used", re.search(r"requests\.(post|put|delete|
 
 # ---------- the routine file ----------
 rows = routines.load()
-check("defaults: four routines are created", [r["action"] for r in rows] == ["briefing", "maildigest", "triage", "reindex"], rows)
+check("defaults: five routines are created", [r["action"] for r in rows] == ["briefing", "maildigest", "triage", "reindex", "teamreview"], rows)
+os.environ["TEAM"] = "off"
+check("teamreview is a no-op when TEAM is off", "skipped" in routines.execute({"action": "teamreview", "name": "teamreview"}))
+os.environ.pop("TEAM", None)
 check("defaults: the briefing uses BRIEFING_TIME", rows[0]["time"] == "07:45")
 check("data/routines.md exists and is plain text", (tmp / "routines.md").read_text().startswith("# Routines"))
 routines.add("21:30", "evening reindex", "reindex notes and PDFs")
@@ -148,7 +151,7 @@ try:
 except ValueError:
     check("an instruction nobody can run is refused", True)
 (tmp / "routines.md").write_text((tmp / "routines.md").read_text() + "- 25:99 | broken | triage\nnot a routine line\n")
-check("bad lines are skipped by the parser", len(routines.load()) == 5)
+check("bad lines are skipped by the parser", len(routines.load()) == 6)
 from jarvis.actions import routine_tools  # noqa: E402
 check("voice times parse", routine_tools.parse_when("at 9 pm reindex my notes")[0] == "21:00"
       and routine_tools.parse_when("reindex my notes at 7:15 am")[0] == "07:15")
