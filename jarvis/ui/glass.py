@@ -23,6 +23,7 @@ from ..actions import attach, events, mpvctl
 from ..core import config, lang, state
 from ..memory import threads
 from . import design, markdown, privacy, status
+from .orb import OrbWidget
 from .pages.common import ConfirmBar, Ctx
 from .shared import Bridge, Entry, Handle, ReplyState, announce, dispatch, first_available, mode_label, mode_text, modes_for, step_mode
 from ..core.errors import swallowed
@@ -497,6 +498,9 @@ class Glass(QWidget):
         self.head_avatar.setFixedSize(34, 34)
         self.head_avatar.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.head_avatar.setAccessibleName("Jarvis")
+        self.head_avatar.hide()
+        self.head_orb = OrbWidget(40)
+        bar.addWidget(self.head_orb)
         bar.addWidget(self.head_avatar)
         self.bot_name = QLabel("")
         self.bot_name.setObjectName("dim")
@@ -690,6 +694,8 @@ class Glass(QWidget):
         else:
             self.head_avatar.setText("")
             self.head_avatar.setPixmap(design.plane_pixmap(34))
+        self.head_avatar.setVisible(bool(engine))
+        self.head_orb.setVisible(not engine)
         self.head_avatar.setAccessibleName(label)
         self.bot_name.setText(label if engine else "")
         self.bot_name.setVisible(bool(engine))
@@ -939,6 +945,8 @@ class Glass(QWidget):
         _hl = QVBoxLayout(self.hello)
         _hl.setContentsMargins(0, 28, 0, 8)
         _hl.setSpacing(design.SPACE["m"])
+        self.hero_orb = OrbWidget(170)
+        _hl.addWidget(self.hero_orb, 0, Qt.AlignmentFlag.AlignHCenter)
         _title = QLabel(status.greeting())
         self.hello_title = _title
         _title.setStyleSheet("font-size: 22px; font-weight: 600;")
@@ -1309,7 +1317,11 @@ class Glass(QWidget):
         if not self.isVisible():
             return
         self._snap = snap or status.current()
-        self.set_state(status.resolve(self._snap))
+        key = status.resolve(self._snap)
+        self.set_state(key)
+        for orb in (self.hero_orb, self.head_orb):
+            orb.set_state(key)
+            orb.set_level(self._snap.out_level)
         self.ticks += 1
         if self.ticks % SLOW_EVERY == 1:
             self.slow_poll()
