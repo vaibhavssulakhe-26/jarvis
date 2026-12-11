@@ -25,6 +25,9 @@ sys.path.insert(0, str(root))
 
 from jarvis.brain import dispatch, guard, team  # noqa: E402
 
+# the engine chain depends on free RAM (guard.low_memory); a busy laptop must not change what this check expects
+guard.free_mb = lambda: 8000
+
 bad = []
 
 

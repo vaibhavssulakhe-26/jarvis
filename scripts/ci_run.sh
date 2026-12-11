@@ -29,7 +29,7 @@ while read -r name flag; do
   start=$(date +%s)
   if JARVIS_NO_ENV=1 JARVIS_PROFILE= JARVIS_DATA="$iso/data" XDG_RUNTIME_DIR="$iso/run" XDG_STATE_HOME="$iso/state" \
      CODE_WORKSPACE="$iso/work" HANDCTL_DIR="$iso/no-handctl" \
-     timeout "$limit" python "scripts/$name.py" $extra > "$logs/$name.log" 2>&1; then
+     timeout "$limit" python "scripts/$name.py" $extra < /dev/null > "$logs/$name.log" 2>&1; then
     echo "pass  $name ($(( $(date +%s) - start )) s)"
   else
     echo "FAIL  $name ($(( $(date +%s) - start )) s)"
