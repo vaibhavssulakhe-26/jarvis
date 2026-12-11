@@ -23,6 +23,7 @@ from ..actions import attach, events, mpvctl
 from ..core import config, lang, state
 from ..memory import threads
 from . import design, markdown, privacy, status
+from .captions import CaptionBar
 from .orb import OrbWidget
 from .pages.common import ConfirmBar, Ctx
 from .shared import Bridge, Entry, Handle, ReplyState, announce, dispatch, first_available, mode_label, mode_text, modes_for, step_mode
@@ -974,6 +975,8 @@ class Glass(QWidget):
         self.scroll.setWidget(body)
         main.addWidget(self.scroll, 1)
 
+        self.caption = CaptionBar()
+        main.addWidget(self.caption)
         line = QHBoxLayout()
         self.dot = QLabel()
         self.status = QLabel()
@@ -1700,6 +1703,9 @@ class Glass(QWidget):
         bar.setValue(bar.maximum())
 
     def on_event(self, kind, text):
+        if kind == "caption":
+            self.caption.feed(text)
+            return
         changed = self.rs.feed(kind, text)
         if kind == "you":
             self.log.append(["you", privacy.show(text)])

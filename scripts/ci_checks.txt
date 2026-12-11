@@ -78,3 +78,5 @@ redact_check
 team_check
 dispatch_check
 orb_check
+orb_check
+caption_check

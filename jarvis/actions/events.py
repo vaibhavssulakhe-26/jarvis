@@ -5,11 +5,14 @@ listeners = []
 level = 0.0
 out_level = 0.0
 via = ["spoken"]
+typed_turn = [False]
 hearing = False
 mic = {"floor": 0.0, "thr": 0.0, "mode": "normal", "vad": ""}
 
 
 def emit(kind, text):
+    if kind == "you":
+        typed_turn[0] = via[0] == "typed"
     if kind in ("route", "provider"):
         from .. import traces
         traces.note(**{kind: str(text)})

@@ -12,7 +12,7 @@ from PyQt6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QFrame, QH
 from ..brain import freemodel, registry
 from ..core import config, lang, persona, presets, profile, state
 from ..memory import controls, manager
-from ..voice import tts, voices
+from ..voice import captions, tts, voices
 from . import design, privacy
 from .pages.common import card, label, pad, row, title
 
@@ -340,6 +340,13 @@ class CustomizePage(Section):
         self.ack.setAccessibleName("Thinking acknowledgement")
         self.ack.toggled.connect(lambda on: persona.save(ack=on))
         b.addWidget(self.ack)
+        b.addWidget(label("Live captions while Jarvis speaks", dim=True, size=12))
+        self.captions = QComboBox()
+        self.captions.setAccessibleName("Live captions")
+        for key, name in (("auto", "Auto: voice turns only"), ("on", "Always"), ("off", "Never")):
+            self.captions.addItem(name, key)
+        self.captions.currentIndexChanged.connect(lambda: captions.set_mode(self.captions.currentData()))
+        b.addLayout(row(self.captions, stretch=0))
         b.addWidget(label("Humour level", dim=True, size=12))
         self.humour = QComboBox()
         self.humour.setAccessibleName("Humour level")
@@ -394,7 +401,7 @@ class CustomizePage(Section):
     def load(self):
         """Put the saved values into the controls without triggering a save."""
         s = design.settings()
-        widgets = [self.theme, self.background, self.chat_size, self.chat_density, self.personality, self.voice, self.speed, self.humour, self.persona_cloud, self.preset, self.ack,
+        widgets = [self.theme, self.background, self.chat_size, self.chat_density, self.personality, self.voice, self.speed, self.humour, self.persona_cloud, self.preset, self.ack, self.captions,
                    self.engine, self.gemini_voice, self.cloud_voice]
         for w in widgets:
             w.blockSignals(True)
@@ -417,6 +424,7 @@ class CustomizePage(Section):
         self.persona_cloud.setChecked(per["cloud"])
         self.preset.setCurrentIndex(max(0, self.preset.findData(per["preset"])))
         self.ack.setChecked(per["ack"])
+        self.captions.setCurrentIndex(max(0, self.captions.findData(captions.mode())))
         self.engine.setCurrentIndex(max(0, self.engine.findData(cur["engine"])))
         self.gemini_voice.setCurrentIndex(max(0, self.gemini_voice.findData(cur["gemini_voice"])))
         self.cloud_voice.setChecked(cur["cloud_voice"])

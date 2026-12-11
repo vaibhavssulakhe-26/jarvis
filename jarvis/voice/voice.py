@@ -14,7 +14,7 @@ from contextlib import contextmanager
 from .. import platform
 from ..actions import events
 from ..core import config, lang, state
-from . import speech, tts, voices
+from . import captions, speech, tts, voices
 
 SPEAKING = threading.Event()
 LAST = [""]
@@ -270,6 +270,10 @@ def _play_worker():
                     _turn["first"] = time.time() - _turn["t0"]
                 _turn["n"] += 1
                 _turn["engines"].append(engine)
+                try:
+                    captions.begin(part, path, force=captions.forced[0])
+                except Exception as e:
+                    print(f"  (caption error: {type(e).__name__})")
                 play(path, gen)
             if gen == _gen[0] and _ready.empty() and _queue.unfinished_tasks == 0 and not _hold[0]:
                 time.sleep(TAIL_SECONDS)
@@ -280,6 +284,7 @@ def _play_worker():
             _refresh()
             if not busy():
                 _report()
+                captions.end()
 
 
 threading.Thread(target=_synth_worker, daemon=True).start()
