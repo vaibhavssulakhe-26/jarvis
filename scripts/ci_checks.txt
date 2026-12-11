@@ -74,3 +74,4 @@ local_prompt_check
 failure_check
 systemd_check linux
 clock_check
+redact_check

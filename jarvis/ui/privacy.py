@@ -4,6 +4,7 @@ import re
 
 EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 PHONE = re.compile(r"(?<![\w.])\+?\(?\d[\d\s().-]{6,}\d(?![\w])")
+PREVIEW_PATH = re.compile(r"/[\w./-]*jarvis-previews/[\w./-]+\.(?:png|jpg|gif|svg|mp4)(?![\w/-])")
 state = {"reveal": False}
 
 
@@ -15,11 +16,18 @@ def _phone(m):
 
 
 def show(text):
-    """The text as it may be displayed right now."""
+    """The text as it may be displayed right now. Chat preview paths are exempt: masking the timestamp
+    inside them would point the in-chat image preview at a folder that does not exist."""
     text = str(text)
     if state["reveal"]:
         return text
-    return PHONE.sub(_phone, EMAIL.sub("[email]", text))
+    text = text.replace("\x01", "")
+    previews = []
+    text = PREVIEW_PATH.sub(lambda m: previews.append(m.group(0)) or "\x01", text)
+    text = PHONE.sub(_phone, EMAIL.sub("[email]", text))
+    for p in previews:
+        text = text.replace("\x01", p, 1)
+    return text
 
 
 def set_reveal(on):
