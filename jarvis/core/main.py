@@ -19,7 +19,7 @@ from ..jobs import interview
 from ..routines import find as routines_find, runner as routine_runner
 from ..memory import facts, memory, rag, threads
 from ..scheduling import digest, guard, monitor, pomodoro, proactive, reminders
-from ..voice import dictate, ptt, stream as voice_stream, voice
+from ..voice import call, dictate, ptt, stream as voice_stream, voice
 
 PENDING = {}
 REMOTE = threading.local()  # .gate is set while a command from the phone runs (see telegram.Gate)
@@ -272,6 +272,9 @@ def _video_args(m):
 
 
 DIRECT = [
+    (re.compile(r"^(?:please )?(?:start|begin|open|make|let'?s (?:have|do)|let us (?:have|do)) (?:a |an )?(?:(english practice|practice|playful|casual) )?(?:voice |hands.?free )?(?:call|conversation mode)(?: with you| mode)?$", re.I),
+     "start_call", lambda m: {"scenario": (m.group(1) or "").lower()}),
+    (re.compile(r"^(?:please )?(?:end|stop|finish) (?:the |this |our )?(?:voice |hands.?free )?call$|^(?:please )?hang up$", re.I), "end_call", lambda m: {}),
     (re.compile(r"^(?:please )?(?:talk|speak|sound|be|get|go|voice)(?: more| a bit| a little)?(?: in a)? (calm|relaxed|upbeat|excited|happy|cheerful|stern|serious|strict|playful|cheeky|fun|normal|default|neutral)(?: mood| voice| tone)?$", re.I),
      "set_mood", lambda m: {"mood": m.group(1).lower()}),
     (re.compile(r"^(?:please )?(?:activate|run|open|make|create|generate)?\s*higgsfield\b(.*)$", re.I), "higgsfield_job",
@@ -698,7 +701,7 @@ def execute(plan, addressed=False, streamed=0):
     spoken = str(plan.get("say") or "").strip()
     if action in ("ask", "chat"):
         if spoken:
-            voice.say(spoken, skip=streamed, limit=brain.QUALITY_SENTENCES if action == "chat" and brain.quality() else None)
+            voice.say(spoken, skip=streamed, limit=say_limit(action == "chat"))
     elif action == "none":
         if addressed:
             traces.fail("not understood")
@@ -727,6 +730,13 @@ def collapse_repeats(text):
         if len(words) % size == 0 and plain[:size] * (len(words) // size) == plain and all(plain[:size]):
             return " ".join(words[:size]).rstrip(".!?,; ")
     return text
+
+
+def say_limit(chat):
+    """How many sentences a reply may speak: three in a call, the quality limit for chat, else the default."""
+    if call.active():
+        return call.SENTENCES
+    return brain.QUALITY_SENTENCES if chat and brain.quality() else None
 
 
 def handle(text, via_wake=True):
@@ -831,7 +841,7 @@ def _handle(text, via_wake=True):
                 line = agent.turn(text, names)
             else:
                 events.emit("route", "brain chat")
-                streamer = None if remote else voice_stream.Streamer(limit=brain.QUALITY_SENTENCES if brain.quality() else None, cloud=lambda: not brain.private_turn[0])
+                streamer = None if remote else voice_stream.Streamer(limit=say_limit(True), cloud=lambda: not brain.private_turn[0])
                 try:
                     plan = brain.chat(text, on_delta=streamer.feed if streamer else None)
                 finally:
@@ -840,10 +850,10 @@ def _handle(text, via_wake=True):
                 line = None if plan is None else str(plan.get("say") or "")
                 asked = bool(line) and line.rstrip().endswith("?")
                 if line is not None and streamer and streamer.spoken:
-                    voice.say(line, skip=streamer.spoken, limit=brain.QUALITY_SENTENCES if brain.quality() else None, cloud=not brain.private_turn[0], gen=streamer.gen)
+                    voice.say(line, skip=streamer.spoken, limit=say_limit(True), cloud=not brain.private_turn[0], gen=streamer.gen)
                     line = ""
                 elif line is not None:
-                    voice.say(line, limit=brain.QUALITY_SENTENCES if brain.quality() else None, cloud=not brain.private_turn[0],
+                    voice.say(line, limit=say_limit(True), cloud=not brain.private_turn[0],
                               gen=streamer.gen if streamer else None)
                     line = ""
         except Ask as e:

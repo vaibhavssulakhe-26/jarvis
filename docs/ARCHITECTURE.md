@@ -98,3 +98,15 @@ and closing the pill quits Jarvis (`Pill.quit_all`). The main window has a colla
 badge, the failure line, @ modes from `features.modes()`, dropped files, saved conversations, Talk and STOP). Every other menu item is a page built on first use: `ui/pages/` (Notes, 3D, Media, Code, Web, Study, Jobs, Activity, Stats) or the settings
 screen `ui/settings_hub.py`. A hidden window is never touched; events only update the model (`Glass.log`, `pages.common.Ctx`), and `showEvent` brings the widgets up to date. `ui/shared.py` holds the input box, the @ helpers and `ReplyState`.
 The older globe screen, quick-bar and dashboard were removed in stage D.
+
+## Voice presence
+- `ui/orb.py`: `look(state, level, t, animate)` is plain arithmetic from the status resolver's state to eyes, glow and mouth; `OrbWidget` paints it with QPainter at most 30
+  frames a second, stops its timer while hidden and draws one still frame under reduced motion. Sizes: the empty-chat hero, the header slot, the call view.
+- `voice/captions.py` turns a sentence and its audio length into word timings (length-weighted, pauses after punctuation, summing to the duration) and emits a `caption` event when the
+  play worker starts a sentence; `ui/captions.py` highlights the spoken words. The setting is auto (voice turns), on or off; a screen reader hears each sentence once.
+- `voice/mood.py` (`MOOD_VOICE`, off by default): a mood changes only delivery. Piper gets bounded length, noise and noise width values; the cloud voice gets a style phrase through `tts.style`.
+  Order: the owner's request this session, a rule on the sentence (errors are stern), the persona preset's default.
+- `voice/call.py`: a call starts only from the Call button or a spoken or typed request. While it runs `Ears` takes utterances without the wake word (`gate.judge(calling=True)`),
+  speaking over Jarvis cuts him off, `brain.call_request` builds a short prompt (about 350 tokens, three turns, three sentences), and it ends on `CALL_SILENCE_SECONDS`, the End button,
+  a goodbye or a closed window. Ending restores the mic pause it found. No audio is written by any of it.
+- `brain/freemodel.py`: the free OpenRouter Nemotron model is reachable only from `brain._code_cloud`, never joins the chat chain, and every prompt to it is masked.

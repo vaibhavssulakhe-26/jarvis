@@ -23,11 +23,13 @@ from ..actions import attach, events, mpvctl
 from ..core import config, lang, state
 from ..memory import threads
 from . import design, markdown, privacy, status
+from .call_view import CallView
 from .captions import CaptionBar
 from .orb import OrbWidget
 from .pages.common import ConfirmBar, Ctx
 from .shared import Bridge, Entry, Handle, ReplyState, announce, dispatch, first_available, mode_label, mode_text, modes_for, step_mode
 from ..core.errors import swallowed
+from ..voice import call
 
 POLL_MS, POLL_LOW_MS = 500, 1000
 PAGE_MS = 2000
@@ -188,6 +190,7 @@ class Glass(QWidget):
         self.bridge.changed.connect(self.load_thread)
         self.bot_engine = None
         self._build()
+        self.call_view = CallView(self)
         self._style()
         for keys, fn in (("Ctrl+K", self.focus_search), ("Ctrl+B", self.toggle_menu), ("Ctrl+Q", self.quit_all), ("Ctrl+.", self.stop_all),
                          ("F11", self.toggle_full)):
@@ -517,6 +520,17 @@ class Glass(QWidget):
         self.model_btn.setToolTip("Brain mode, or the selected bot's engine. Click to choose.")
         self.model_btn.setAccessibleName("Brain mode and engine")
         self.model_btn.clicked.connect(self.show_model_menu)
+        self.call_btn = QToolButton()
+        self.call_btn.setObjectName("headBtn")
+        self.call_btn.setText("Call")
+        self.call_btn.setToolTip("Start a hands-free voice call")
+        self.call_btn.setAccessibleName("Start a call")
+        self.call_btn.setPopupMode(QToolButton.ToolButtonPopupMode.MenuButtonPopup)
+        self.call_btn.clicked.connect(lambda: self.start_call("casual"))
+        _call_menu = QMenu(self.call_btn)
+        for _key, (_name, _line) in call.SCENARIOS.items():
+            _call_menu.addAction(_name, lambda k=_key: self.start_call(k))
+        self.call_btn.setMenu(_call_menu)
         self.inspect_btn = QToolButton()
         self.inspect_btn.setObjectName("headBtn")
         self.inspect_btn.setText("▣")
@@ -542,6 +556,7 @@ class Glass(QWidget):
             b.setObjectName("headBtn")
         bar.addWidget(self.title, 1)
         bar.addWidget(self.model_btn)
+        bar.addWidget(self.call_btn)
         bar.addWidget(self.full_btn)
         bar.addWidget(self.new_btn)
         bar.addWidget(self.minimise)
@@ -1171,6 +1186,20 @@ class Glass(QWidget):
     def resizeEvent(self, ev):
         super().resizeEvent(ev)
         self.size_timer.start(800)
+        if self.call_view.isVisible():
+            self.call_view.setGeometry(self.rect())
+
+    def start_call(self, scenario):
+        """The Call button: an explicit action, so the call may start."""
+        call.start("button", scenario)
+
+    def on_call_event(self, text):
+        if text == "start":
+            self.call_view.open()
+        elif text.startswith("end"):
+            self.call_view.close_view()
+        elif text in ("mute", "unmute"):
+            self.call_view.refresh()
 
     # ---------- the menu ----------
     def menu_width(self):
@@ -1325,6 +1354,7 @@ class Glass(QWidget):
         for orb in (self.hero_orb, self.head_orb):
             orb.set_state(key)
             orb.set_level(self._snap.out_level)
+        self.call_view.refresh(self._snap, key)
         self.ticks += 1
         if self.ticks % SLOW_EVERY == 1:
             self.slow_poll()
@@ -1704,7 +1734,10 @@ class Glass(QWidget):
 
     def on_event(self, kind, text):
         if kind == "caption":
-            self.caption.feed(text)
+            (self.call_view.caption if self.call_view.isVisible() else self.caption).feed(text)
+            return
+        if kind == "call":
+            self.on_call_event(text)
             return
         changed = self.rs.feed(kind, text)
         if kind == "you":
@@ -1788,6 +1821,7 @@ class Glass(QWidget):
 
     def closeEvent(self, ev):
         """Close goes back to the pill when there is one; as the main window (no pill), close quits Jarvis."""
+        call.end("window closed")
         if self.quitting:
             ev.accept()
             return

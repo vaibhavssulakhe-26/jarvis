@@ -15,6 +15,7 @@ import requests
 from ..core import config, jsonfile, lang, persona, profile
 from ..core.http import ThreadSession
 from ..memory import facts, memory, threads
+from ..voice import call as call_mod
 from . import advanced as advanced_mod
 from . import freemodel
 from . import hermes as hermes_mod
@@ -1156,7 +1157,7 @@ def generate(messages, max_tokens, hard=False, on_delta=None, want_json=False, a
 
 
 def _generate(messages, max_tokens, hard, on_delta, want_json, advanced, cloud):
-    if config.brain_mode() != "local_first":
+    if config.brain_mode() != "local_first" and not (call_mod.active() and call_mod.prefers_local()):
         return _generate_tiers(messages, max_tokens, hard, on_delta, want_json)
     wants = (advanced or advanced_mod.forced()) and not advanced_mod.ambient(messages)
     if wants:
@@ -1459,6 +1460,8 @@ def quality_system(text):
 
 def chat_request(text):
     """The messages and token limit a plain chat turn sends, before any provider trims them. `jarvis.doctor --ollama` uses it to make the same call."""
+    if call_mod.active():
+        return call_request(text)
     q = quality()
     if q:
         history = threads.context(QUALITY_TURNS, per_message=CHAT_MESSAGE_CHARS, skip_last=text) if threads.active() else _turns(plain=True)
@@ -1474,6 +1477,13 @@ def chat_request(text):
     else:
         limit = CHAT_TOKENS
     return messages, history, limit
+
+
+def call_request(text):
+    """A turn inside a voice call: the short persona plus the scenario, the last few turns cut short, and a small answer limit, so it starts speaking fast."""
+    history = [m for m in threads.context(call_mod.TURNS, per_message=call_mod.TURN_CHARS, skip_last=text) if m["role"] != "system"]
+    messages = [{"role": "system", "content": call_mod.system_prompt(text)}] + history + [{"role": "user", "content": text}]
+    return messages, history, call_mod.TOKENS
 
 
 def _funny_on_cloud(text):
@@ -1496,8 +1506,9 @@ def chat(text, on_delta=None):
     reset_tokens()
     private_turn[0] = False
     messages, history, limit = chat_request(text)
-    hard = is_hard(text)
-    heavy = advanced_mod.is_heavy(text) or bool(_CODE_WORDS.search(text)) or _funny_on_cloud(text)
+    calling = call_mod.active()
+    hard = is_hard(text) and not calling
+    heavy = (advanced_mod.is_heavy(text) or bool(_CODE_WORDS.search(text)) or _funny_on_cloud(text)) and not calling
     reply, _ = generate(messages, limit, hard=hard, on_delta=on_delta, advanced=heavy,
                         cloud=[{"role": "system", "content": cloud_system(text)}] + history[-2 * SENT_TURNS:] + [{"role": "user", "content": text}])
     if not reply:

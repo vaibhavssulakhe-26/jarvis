@@ -19,7 +19,7 @@ from .. import platform, redact, traces
 from ..actions import events, mpvctl
 from ..core import config, state
 from ..scheduling import reminders
-from . import echo, gate, listen, ptt, stt, vad, voice
+from . import call, echo, gate, listen, ptt, stt, vad, voice
 from ..core.errors import swallowed
 
 SR = stt.SR
@@ -32,6 +32,7 @@ ANYWHERE_ALIASES = NAME_ALIASES - {"service"}
 ROLL_BLOCKS = 50  # 4 seconds of audio kept while idle, for "play something Jarvis"
 ROLL_TAIL = 14  # the last 1.1 seconds are the wake word itself
 ROLL_MIN_LOUD = 4
+CALL_END = re.compile(r"^(?:ok(?:ay)? )?(?:bye|goodbye|good bye|bye bye|end (?:the |this )?call|hang up|that(?:s| is) all|stop listening)(?: jarvis| for now)?$")
 END = re.compile(r"^(?:ok(?:ay)? )?(?:thanks|thank you|that(?:s| is) (?:all|it)|that will be all|bye|goodbye|good bye|stop listening|"
                  r"never mind|nothing else)(?: jarvis| so much| a lot)?$")
 WAKE_WORDS = {n.split()[-1].lower() for n in config.wake_names()} or {"jarvis"}
@@ -282,6 +283,8 @@ class Ears:
 
     def _begin(self, now, phase, preroll=None, source=None):
         events.hearing = True
+        if call.active():
+            call.touch()
         state.update(touched_at=time.time())
         mpvctl.duck()
         self.source = source or self.source
@@ -418,7 +421,7 @@ class Ears:
         now = time.time()
         self._apply_posted()
         st = state.read()
-        if st["paused"] or st["dictating"]:
+        if st["paused"] or st["dictating"] or call.mic_muted():
             self._drain()
             self._reset()
             return
@@ -502,6 +505,14 @@ class Ears:
 
     def _barge(self, block, now):
         """The user is talking over Jarvis or the music. Record it, but only a stop word will be acted on (see _handle)."""
+        if call.listening():
+            print("  (voice over the call, cutting Jarvis off)")
+            voice.stop()
+            self.barge_rec = False
+            self.via_wake = False
+            self._begin(now, "record", list(self.roll)[-4:] + [block], source="followup")
+            self.output_seen = False
+            return
         print("  (voice over the output, listening for a stop word)")
         self.barge_rec = True
         self._begin(now, "record", list(self.roll)[-4:] + [block], source="barge")
@@ -555,7 +566,7 @@ class Ears:
                 self._begin(now, "record", before, source="wake")
             else:
                 self._begin(now, "wait", source="wake")
-        elif now < self.awake_until and not listen.crowd():
+        elif (now < self.awake_until or call.listening()) and not listen.crowd():
             if rms > self.thr:
                 self.loud += 1
                 if self.loud >= 2:
@@ -647,15 +658,23 @@ class Ears:
         if listen.crowd() and not explicit:
             self._hear(False, "crowd mode, no wake word", text)
             return
-        closing = bool(END.match(bare))
-        ok, why = gate.judge(text, source, named=named, output=output, closing=closing)
+        closing = bool(CALL_END.match(bare)) if call.active() else bool(END.match(bare))
+        ok, why = gate.judge(text, source, named=named, output=output, closing=closing, calling=call.listening())
         if not ok:
             self._hear(False, why, text)
             return
         self._hear(True, why, text)
+        if call.active():
+            call.note_turn()
         if re.fullmatch(OPENER, bare):
             print("  (waiting for the rest of the sentence)")
             self._post(self._open_wait)
+            return
+        if closing and call.active():
+            events.emit("you", text)
+            voice.say(random.choice(["Talk soon.", "Bye for now.", "Okay, ending the call."]))
+            voice.wait()
+            call.end("goodbye")
             return
         if closing and reminders.active() is None:
             print("  (conversation closed)")

@@ -33,7 +33,7 @@ def ambient(text):
     return ""
 
 
-def judge(text, source, named=False, output=False, closing=False):
+def judge(text, source, named=False, output=False, closing=False, calling=False):
     """(accepted, reason) for one transcript. `source` is wake, ptt or followup; `named` is true when the wake word is in the transcript; `output` is true
     when music or Jarvis's own voice was playing while it was recorded; `closing` marks a goodbye, which is let through when it was addressed to Jarvis."""
     text = str(text).strip()
@@ -47,10 +47,12 @@ def judge(text, source, named=False, output=False, closing=False):
         return False, noise
     if source == "ptt":
         return True, "push-to-talk"
-    if output and not explicit:
+    if output and not explicit and not calling:
         return False, "captured while sound was playing"
     if explicit:
         return True, "wake word"
+    if source == "followup" and calling:
+        return True, "call"
     if source == "followup":
         w = words(text)
         if len(w) < MIN_WORDS and not all(x in ANSWERS for x in w):
