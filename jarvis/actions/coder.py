@@ -279,7 +279,46 @@ def fetch_status(port, path="/"):
         return 0
 
 
-def verify(folder, meta):
+def _bad_media(folder, since):
+    """A just-written .gif/.png that is empty or a placeholder: wrong header, tiny canvas, or a single frame."""
+    for p in sorted(Path(folder).glob("*")):
+        if p.suffix.lower() not in (".gif", ".png"):
+            continue
+        try:
+            if p.stat().st_mtime < since:
+                continue
+            data = p.read_bytes()
+        except OSError:
+            return p.name
+        if p.suffix.lower() == ".gif":
+            if len(data) < 13 or data[:6] not in (b"GIF87a", b"GIF89a"):
+                return p.name
+            w = int.from_bytes(data[6:8], "little")
+            h = int.from_bytes(data[8:10], "little")
+            if w * h < 10000 or data.count(b"\x21\xf9") < 2 or len(data) < 1024:
+                return p.name
+        else:
+            if len(data) < 24 or data[:8] != b"\x89PNG\r\n\x1a\n":
+                return p.name
+            w = int.from_bytes(data[16:20], "big")
+            h = int.from_bytes(data[20:24], "big")
+            if w * h < 10000:
+                return p.name
+    return None
+
+
+MEDIA_WORDS = re.compile(r"\b(video|gif|image|animation|animate|picture|photo|movie|reel)s?\b")
+MAKES_MEDIA = re.compile(r"\b(make|create|generate|draw|render|produce|animate|write a script that (?:makes|creates|draws|generates))\b")
+NEEDS_INPUT = re.compile(r"\b(resiz\w*|convert\w*|compress\w*|crop\w*|rotat\w*|watermark\w*|rename\w*|batch|each|every|all (?:the )?(?:images|photos|pictures|videos)|from (?:a |the )?(?:file|folder|directory|path|argument|input)|given|takes?|reads?|input|gallery|viewer|viewing|display\w*|show\w*|slideshow|player|editor|website|web ?page|app|gui|window)\b")
+
+
+def _wants_media(request):
+    """True only when the request clearly asks for a media file to be produced and does not expect an input file."""
+    r = str(request or "").lower()
+    return bool(MEDIA_WORDS.search(r) and MAKES_MEDIA.search(r) and not NEEDS_INPUT.search(r))
+
+
+def verify(folder, meta, request=""):
     """Run or test the project. Returns (ok, output, file to rewrite or None). Raises ToolError for code I will not run."""
     bad = unsafe_files(folder)
     if bad:
@@ -322,6 +361,7 @@ def verify(folder, meta):
         except subprocess.TimeoutExpired:
             return True, "The window opened and kept running.", None
         return (True, "It started and exited cleanly.", None) if r.returncode == 0 else (False, _combined(r), None)
+    ran_at = time.time() - 1
     try:
         r = _run_py(folder, [entry], RUN_SECONDS)
     except subprocess.TimeoutExpired:
@@ -333,6 +373,18 @@ def verify(folder, meta):
         t = _run_py(folder, ["-m", "unittest", "discover", "-s", ".", "-p", "test_*.py"], RUN_SECONDS)
         if t.returncode:
             return False, _combined(t), None
+    if re.search(r"\bsorry\b[^\n]{0,60}\bcannot\b|\bcannot create\b|use a video editing tool", r.stdout or "", re.I):
+        return False, "The script only printed an apology instead of making the thing. Write the real generator that produces the asked-for file.", entry
+    if _wants_media(request):
+        media = [p for p in Path(folder).iterdir()
+                 if p.suffix.lower() in (".mp4", ".gif", ".webm", ".png", ".jpg", ".jpeg") and p.stat().st_size >= 10240]
+        if not media:
+            return False, ("No video or image file was produced, but one was asked for. Create the actual media file "
+                           "(draw the frames and encode a real GIF/MP4), not a message saying you cannot."), entry
+    bad_media = _bad_media(folder, ran_at)
+    if bad_media:
+        return False, (f"{bad_media} looks empty or broken (tiny canvas or a single frame). "
+                       f"Generate a real, properly sized image file instead of a placeholder."), entry
     return True, (r.stdout or "").strip() or "It ran and printed nothing.", None
 
 
@@ -340,7 +392,7 @@ def check_and_fix(folder, meta, request, log, backup=False):
     """Verify, and on failure repair and verify again, at most MAX_FIXES times. Returns (ok, fixes made, last output)."""
     out, fixes = "", 0
     for attempt in range(MAX_FIXES + 1):
-        ok, out, hint = verify(folder, meta)
+        ok, out, hint = verify(folder, meta, request)
         log.append(f"check {attempt + 1}: " + ("ok" if ok else (out.strip().splitlines() or ["failed"])[-1][:200]))
         if ok:
             last["error"] = ""
@@ -423,12 +475,25 @@ def take_spec(text):
     return t
 
 
+VIDEO_JOB = re.compile(r"\b(higgsfield|(?:make|create|generate|render|produce) (?:an? |the |me )?(?:\w+ ){0,3}(?:video|movie|reel|animation|film|clip))\b")
+CODE_WORDS = re.compile(r"\b(website|web ?page|flask|fastapi|gui|window|player|editor|tool|app|script|program|code|library|function)\b")
+
+
+def is_video_job(request):
+    r = str(request or "").lower()
+    return bool(VIDEO_JOB.search(r) and not CODE_WORDS.search(r))
+
+
 @tool("build_project", 'args {"request": "<what to build, in words>"} - build a small project (Python script, Flask or FastAPI app, static web page, PyQt app): plan the files, write them in the code workspace, run them and fix errors; for "build me a ...", "create a ...", "write a ..."')
 def build_project(args):
     request = str(args.get("request") or "").strip()
     if not request or is_vague(request):
         _asking["until"] = time.time() + 45
         raise ToolError(ASK_SPEC)
+    if is_video_job(request):
+        raise ToolError("That is a video job, not a coding job, so I will not build a stub script for it. "
+                        "Say 'make an animation: ...' for the video team, 'dispatch: ...' to auto-route it, "
+                        "or 'higgsfield: make a video ...' for a Higgsfield job.")
     kind = detect_kind(request)
     note = KIND_NOTES[kind]
     plan = brain.code(f"Project: {request}", 300, system=PLAN_SYSTEM.format(n=MAX_FILES) + " " + note)

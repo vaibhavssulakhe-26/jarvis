@@ -176,17 +176,35 @@ def _report(fixes, issues):
 
 
 # ---------- tools ----------
-@tool("make_website", 'args {"topic": "<what the site is about>"} - scaffold a responsive static website (HTML, CSS, JS, no build step) with the coder agent and run an accessibility pass; for "make a website for a plant shop"')
+@tool("make_website", 'args {"topic": "<what the site is about; say 3d for a real interactive 3D hero scene>"} - scaffold a responsive static website (HTML, CSS, JS, no build step) with the coder agent and run an accessibility pass; for "make a website for a plant shop", "make a 3d website for a car showroom"')
 def make_website(args):
     topic = " ".join(str(args.get("topic") or "").split())[:120]
     if not topic:
         raise ToolError("What is the website for?")
-    line = coder.build_project({"request": BRIEF.format(topic=topic)})
+    brief = BRIEF.format(topic=topic)
+    three_d = bool(re.search(r"\b3d\b|three[-\s]?dimensional|webgl", topic, re.I))
+    if three_d:
+        tail = BRIEF.split(". ", 1)[1] if ". " in BRIEF else ""
+        brief = (f"a static website for {topic}. Files: index.html, style.css and script.js, no build step. "
+                 "The hero is a real interactive 3D scene written in plain JavaScript with Canvas/WebGL (no libraries, no CDN, runs offline): "
+                 "a shaded rotating 3D object relevant to the topic, drag to orbit, scroll to zoom, simple lighting. "
+                 "It must actually render in 3D - no flat image, no CSS-only fake. " + tail)
+    line = coder.build_project({"request": brief})
     folder = coder.last.get("dir")
     if not folder or not (Path(folder) / "index.html").is_file():
         return line
     fixes, issues = a11y_pass(folder)
-    return f"{line} {_report(fixes, issues)} Say preview it to see it."
+    note = ""
+    if three_d:
+        bundle = ""
+        for name in ("index.html", "script.js"):
+            try:
+                bundle += (Path(folder) / name).read_text(errors="replace").lower()
+            except OSError:
+                pass
+        if "webgl" not in bundle and "getcontext" not in bundle:
+            note = " Warning: the 3D scene may not have come through in the code - ask me to fix it and I will add it."
+    return f"{line} {_report(fixes, issues)}{note} Say preview it to see it."
 
 
 def _handler(folder):

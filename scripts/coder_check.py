@@ -88,5 +88,12 @@ try:
     check("sudo refused", False)
 except tools.ToolError:
     check("sudo refused", True)
+check("media gate: a resizer is not asked to produce media", not coder._wants_media("write a script that resizes every image in a folder to 800 pixels"))
+check("media gate: a converter is not asked to produce media", not coder._wants_media("make a tool to convert png images to jpg"))
+check("media gate: a request to draw a gif is", coder._wants_media("create a script that draws an animated gif of a bouncing ball"))
+check("a coding request that says clip is not a video job", not coder.is_video_job("write a python function that trims a clip"))
+check("a plain film word alone is not a video job", not coder.is_video_job("build a film catalogue app"))
+check("a request to make a video is a video job", coder.is_video_job("make a cinematic video of a city at night"))
+check("a higgsfield request is a video job", coder.is_video_job("higgsfield make a reel"))
 print("failures:", results.count(False))
 sys.exit(1 if False in results else 0)
