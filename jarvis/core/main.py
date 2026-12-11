@@ -261,11 +261,27 @@ def _waiting():
 LANG_VERBS = ("speak", "talk", "reply", "respond", "answer", "write", "chat")
 
 
+def _concept(rest):
+    return re.sub(r"^\s*(?:of|about|:|-)\s*", "", rest or "").strip()
+
+
+def _video_args(m):
+    if re.search(r"\b(app|website|web ?page|player|editor|tool|gui|script)\b", m.group(0).lower()):
+        return None
+    return {"concept": _concept(m.group(1))}
+
+
 DIRECT = [
     (re.compile(r"^(?:please )?(?:activate|run|open|make|create|generate)?\s*higgsfield\b(.*)$", re.I), "higgsfield_job",
      lambda m: {"prompt": m.group(0)}),
     (re.compile(r"^(?:please )?ask (codex|grok|claude|opencode|hermes|ollama) to (.+)$", re.I), "ask_agent",
      lambda m: {"agent": m.group(1).lower(), "goal": m.group(2)}),
+    (re.compile(r"^(?:please )?(?:make|create|generate) (?:an? )?ascii (?:video|animation)(.*)$", re.I), "ascii_video",
+     lambda m: {"text": _concept(m.group(1))}),
+    (re.compile(r"^(?:please )?(?:draw|make|create|generate) (?:an? |the )?(?:image|picture|poster|thumbnail|logo|wallpaper)\b(.*)$", re.I), "make_image",
+     lambda m: {"prompt": ("image" + (m.group(1) or "")).strip()}),
+    (re.compile(r"^(?:please )?(?:make|create|generate) (?:an? )?(?:animation|video|reel|movie|short)\b(.*)$", re.I), "make_animation",
+     _video_args),
     (re.compile(r"^(?:which|what) engines?\b.*$|^engines? (?:ready|status|health)\b.*$|^(?:please )?(?:how (?:to|do i|can i) (?:activate|start|run|enable|use)|(?:activate|start|run|enable) (?:the )?engines?)\b.*$", re.I), "team_health",
      lambda m: {}),
     (re.compile(r"^(?:please )?(?:(?:switch|change|go|swap) (?:over )?to|(?:use|enable|start|turn on|activate|open|launch|ask|is|are you using)) (?:the )?hermes"
