@@ -14,11 +14,11 @@ from pathlib import Path
 import time
 
 from PyQt6.QtCore import QRectF, Qt, QTimer
-from PyQt6.QtGui import QColor, QFont, QFontMetrics, QIcon, QKeySequence, QMovie, QPainter, QPalette, QPixmap, QShortcut
+from PyQt6.QtGui import QColor, QFont, QFontMetrics, QGuiApplication, QIcon, QKeySequence, QMovie, QPainter, QPalette, QPixmap, QShortcut
 from PyQt6.QtWidgets import (QApplication, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMenu, QPlainTextEdit, QPushButton, QScrollArea, QSizeGrip, QSizePolicy, QStackedWidget,
                              QFileDialog, QToolButton, QVBoxLayout, QWidget)
 
-from .. import alerts, features
+from .. import alerts, features, platform
 from ..actions import attach, events, mpvctl
 from ..core import config, lang, state
 from ..memory import threads
@@ -158,7 +158,7 @@ COUNT_SUFFIX = re.compile(r"  \(\u00d7\d+\)$")
 class Glass(QWidget):
     def __init__(self, pill=None, listen=True):
         super().__init__(None, Qt.WindowType.FramelessWindowHint)
-        self.setWindowTitle("JARVIS")
+        self.setWindowTitle("JARVIS Main")
         self.setWindowIcon(QIcon(design.plane_pixmap(64)))
         self.setAutoFillBackground(True)
         _pal = self.palette()
@@ -166,7 +166,8 @@ class Glass(QWidget):
         self.setPalette(_pal)
         self.setAcceptDrops(True)
         self.setMinimumSize(design.MIN_WIDTH, design.MIN_HEIGHT)
-        self.resize(*design.load_window())
+        self._desired = design.load_window()
+        self.resize(*self._desired)
         self.pill = pill
         self.quitting = False
         self.collapsed = False
@@ -1818,6 +1819,27 @@ class Glass(QWidget):
         self.activateWindow()
         if self.pill is not None:
             self.pill.hide()
+        self._place_niri()
+
+    def _place_niri(self):
+        """Niri composites windows: float the main window and centre it at the size the user set."""
+        if not platform.niri_ok():
+            return
+        screen = QGuiApplication.primaryScreen()
+        if screen is None:
+            return
+        geo = screen.availableGeometry()
+        w, h = self._desired
+        x = geo.x() + max(0, (geo.width() - w) // 2)
+        y = geo.y() + max(0, (geo.height() - h) // 2)
+
+        def place(attempt=0):
+            if platform.niri_place_widget(self, x, y, w, h, title="JARVIS Main"):
+                return
+            if attempt < 25:
+                QTimer.singleShot(100, lambda: place(attempt + 1))
+
+        QTimer.singleShot(150, lambda: place(0))
 
     def closeEvent(self, ev):
         """Close goes back to the pill when there is one; as the main window (no pill), close quits Jarvis."""

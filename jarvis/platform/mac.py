@@ -249,3 +249,12 @@ def install_schedule(name, command, every_minutes, description, workdir):
 def install_autostart(name, command):
     path, ok = _write_agent(f"com.jarvis.{name}", command, {"RunAtLoad": True})
     return f"login item {path.name} loaded" if ok else f"wrote {path}; loading it failed, run: launchctl load {path}"
+
+
+# ---------- Niri (Linux only) ----------
+def niri_ok():
+    return False
+
+
+def niri_place_widget(widget, x, y, width=None, height=None):
+    return False

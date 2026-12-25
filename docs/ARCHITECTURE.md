@@ -1,6 +1,6 @@
 # Jarvis architecture
 
-Personal voice assistant for Fedora KDE Wayland. One Python package (`jarvis/`), a PyQt6 edge pill and main window, and a local-first brain.
+Personal voice assistant for Fedora KDE or Niri on Wayland. One Python package (`jarvis/`), a PyQt6 edge pill and main window, and a local-first brain.
 Numbers below were measured on the repo as of the v4 audit (phase 1).
 
 ## Entry points

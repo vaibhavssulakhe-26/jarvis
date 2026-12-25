@@ -69,3 +69,17 @@ def _api(func):
 
 for _name in API:
     globals()[_name] = _api(_name)
+
+
+def niri_ok():
+    """True inside Niri with its IPC available (False on macOS and plain X11)."""
+    impl = getattr(backend(), "niri_ok", None)
+    return bool(impl()) if impl else False
+
+
+def niri_place_widget(widget, x, y, width=None, height=None, title=None):
+    """Float a window of this process and put it at (x, y); False when the compositor cannot (yet)."""
+    impl = getattr(backend(), "niri_place_widget", None)
+    if impl is None:
+        raise Unsupported("place a window on Niri")
+    return impl(widget, x, y, width, height, title)

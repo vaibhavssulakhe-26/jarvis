@@ -8,31 +8,36 @@ from PyQt6.QtCore import QEasingCurve, QRectF, Qt
 from PyQt6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen, QPixmap
 from ..core.errors import swallowed
 
-# MausBot palette (measured from the MausBot app: --color-app/-panel/-card/-composer/-ink/-accent).
-BG = "#121212"
-BG_DEPTH = "#121212"
-PANEL = "#0e0e0e"
-CARD = "#1f1f1f"
-INSET = "#1b1b1b"
-ROW = "#1c1c1c"
-RAISED = "#202020"
-CONTROL = "#282828"
-COMPOSER_RING = "#2a2a2a"
-TEXT = "#f5f5f5"
-DIM = "#a8a8a8"
-FAINT = "#939393"
-ACCENT = "#1084fe"
-ACCENT_TEXT = "#7fc0ff"
-FOCUS = "#459ffe"
-ON_ACCENT = "#06070b"
-OK = "#38d591"
-WARN = "#ff9800"
-ERROR = "#ff5667"
-OFFLINE = "#939393"
+# Flat dark backgrounds: the keys stay so saved settings and old choices still resolve.
+# Design: a cool blue-slate "night shift" surface with a periwinkle accent, soft 10-20px radii and
+# one accent colour lifted until it reads on every background. Every colour of the UI comes from here.
+BG = "#0b0e14"
+BG_DEPTH = "#0b0e14"
+PANEL = "#0f131b"
+CARD = "#161b25"
+INSET = "#131822"
+ROW = "#151a24"
+RAISED = "#1c2230"
+CONTROL = "#232b3a"
+COMPOSER_RING = "#2a3345"
+SURFACE_2 = "#1b2130"
+EDGE = "rgba(233,237,245,0.10)"
+EDGE_STRONG = "rgba(233,237,245,0.18)"
+TEXT = "#e9edf5"
+DIM = "#9aa6b8"
+FAINT = "#76809a"
+ACCENT = "#6d8dff"
+ACCENT_TEXT = "#a9bcff"
+FOCUS = "#8aa6ff"
+ON_ACCENT = "#0b0e14"
+OK = "#3ddc97"
+WARN = "#ffb454"
+ERROR = "#ff6b81"
+OFFLINE = "#76809a"
 MIN_CONTRAST = 4.5
 
 SPACE = {"xs": 4, "s": 8, "m": 16, "l": 24, "xl": 40}
-RADIUS = {"s": 8, "m": 12, "l": 14}
+RADIUS = {"s": 10, "m": 16, "l": 20}
 MOTION = {"fast": 120, "base": 240, "slow": 520}
 EASE = QEasingCurve.Type.OutCubic
 FONT_FAMILIES = ["Geist", "Geist Variable", "Inter", "Noto Sans", "Cantarell", "DejaVu Sans", "sans-serif"]
@@ -74,23 +79,22 @@ def readable(colour, background=None, ratio=MIN_CONTRAST + 0.1):
     return c
 
 
-ACCENT_DEFAULT = "#1084fe"
-ACCENT_PRESETS = {"MausBot": "#1084fe", "Sky": "#4cc2ff", "Mint": "#4de3b0", "Amber": "#ffb84d", "Rose": "#ff7aa8", "Violet": "#b48cff"}
-# Flat MausBot-dark backgrounds: the keys stay so saved settings and old choices still resolve,
-# but every value is now a near-black MausBot surface (no gradient washes).
+ACCENT_DEFAULT = "#6d8dff"
+ACCENT_PRESETS = {"Slate": "#6d8dff", "Sky": "#6fb7ff", "Mint": "#5ce0b0", "Amber": "#ffbd6b", "Rose": "#ff8fae", "Violet": "#b48cff"}
+# Flat dark backgrounds: the keys stay so saved settings and old choices still resolve.
 BACKGROUNDS = {
-    "indigo": {"label": "MausBot Dark", "bg": "#121212", "depth": "#121212", "panel": "#0e0e0e"},
-    "graphite": {"label": "MausBot Graphite", "bg": "#111111", "depth": "#111111", "panel": "#0d0d0d"},
-    "ocean": {"label": "MausBot Ocean", "bg": "#0f1216", "depth": "#0f1216", "panel": "#0c0e11"},
-    "plum": {"label": "MausBot Plum", "bg": "#131114", "depth": "#131114", "panel": "#0f0d10"},
-    "black": {"label": "MausBot Black", "bg": "#0a0a0a", "depth": "#0a0a0a", "panel": "#080808"},
+    "indigo": {"label": "Slate", "bg": "#0b0e14", "depth": "#0b0e14", "panel": "#0f131b"},
+    "graphite": {"label": "Graphite", "bg": "#0e1118", "depth": "#0e1118", "panel": "#0c0f15"},
+    "ocean": {"label": "Ocean", "bg": "#0c1017", "depth": "#0c1017", "panel": "#0a0e13"},
+    "plum": {"label": "Plum", "bg": "#141119", "depth": "#141119", "panel": "#11101a"},
+    "black": {"label": "Black", "bg": "#08090c", "depth": "#08090c", "panel": "#06070a"},
 }
 THEMES = {
-    "indigo": {"label": "MausBot (default)", "accent": "#1084fe", "background": "indigo", "classic": "ice"},
-    "ocean": {"label": "Ocean", "accent": "#4cc2ff", "background": "ocean", "classic": "cyan"},
-    "forest": {"label": "Forest", "accent": "#4de3b0", "background": "graphite", "classic": "green"},
-    "ember": {"label": "Ember", "accent": "#ffb84d", "background": "black", "classic": "amber"},
-    "rose": {"label": "Rose", "accent": "#ff7aa8", "background": "plum", "classic": "pink"},
+    "indigo": {"label": "Slate (default)", "accent": "#6d8dff", "background": "indigo", "classic": "ice"},
+    "ocean": {"label": "Ocean", "accent": "#6fb7ff", "background": "ocean", "classic": "cyan"},
+    "forest": {"label": "Forest", "accent": "#5ce0b0", "background": "graphite", "classic": "green"},
+    "ember": {"label": "Ember", "accent": "#ffbd6b", "background": "black", "classic": "amber"},
+    "rose": {"label": "Rose", "accent": "#ff8fae", "background": "plum", "classic": "pink"},
 }
 CHAT_SIZES = (10, 11, 12, 13, 14)
 CHAT_DENSITY = ("comfortable", "compact")
@@ -277,10 +281,35 @@ def glass(w, h, radius=RADIUS["m"], hot=False):
     cache[key] = pm
     return pm
 
+def pill_surface(w, h, radius=24, hot=False):
+    """The pill's glass tile: a translucent panel with a hairline edge, and an accent hairline on top while active."""
+    key = ("pill", w, h, radius, hot, version[0])
+    cache = _cache.setdefault("pill", {})
+    if key in cache:
+        return cache[key]
+    if len(cache) > 6:
+        cache.clear()
+    pm = QPixmap(max(1, w), max(1, h))
+    pm.fill(Qt.GlobalColor.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    r = QRectF(0.5, 0.5, w - 1, h - 1)
+    p.setBrush(QColor(PANEL))
+    p.setPen(QPen(QColor(EDGE_STRONG), 1))
+    p.drawRoundedRect(r, radius, radius)
+    if hot:
+        p.setBrush(QColor(ACCENT))
+        p.setPen(Qt.PenStyle.NoPen)
+        p.drawRoundedRect(QRectF(3, 3, w - 6, 3), 2, 2)
+    p.end()
+    cache[key] = pm
+    return pm
+
+
 # the edge pill and the main window: sizes and the two warning thresholds for the usage rings.
-# The window surface is solid MausBot app black (alpha 255), so text contrast never depends on the desktop.
-PILL_SIZE = (84, 288)
-GLASS_SIZE = (1180, 700)
+# Both surfaces are opaque, so text contrast never depends on the desktop.
+PILL_SIZE = (88, 296)
+GLASS_SIZE = (1200, 720)
 GLASS_MENU = {"wide": 308, "narrow": 56}
 RING_WARN, RING_FULL = 80, 100
 GLASS_ALPHA = 255
@@ -369,6 +398,30 @@ def qss():
     QScrollBar::handle:vertical, QScrollBar::handle:horizontal {{ background: #3d3d3d; border-radius: 4px; min-height: 24px; min-width: 24px; }}
     QScrollBar::handle:vertical:hover, QScrollBar::handle:horizontal:hover {{ background: #555555; }}
     QScrollBar::add-line, QScrollBar::sub-line, QScrollBar::add-page, QScrollBar::sub-page {{ background: transparent; border: none; height: 0; width: 0; }}
+    QTextEdit, QPlainTextEdit {{ background: {INSET}; border: 1px solid {EDGE}; border-radius: {RADIUS['s']}px; padding: 8px 12px;
+        color: {TEXT}; selection-background-color: {ACCENT}; selection-color: {ON_ACCENT}; }}
+    QTextEdit:focus, QPlainTextEdit:focus {{ border: 2px solid {ACCENT}; padding: 7px 11px; }}
+    QMenu {{ background: {PANEL}; border: 1px solid {EDGE}; border-radius: {RADIUS['m']}px; padding: 6px; }}
+    QMenu::item {{ padding: 7px 24px 7px 16px; border-radius: 6px; color: {TEXT}; }}
+    QMenu::item:selected {{ background: rgba(109,141,255,0.22); color: {TEXT}; }}
+    QMenu::separator {{ height: 1px; background: {EDGE}; margin: 5px 8px; }}
+    QDialog {{ background: {PANEL}; }}
+    QDialog QLabel, QMessageBox QLabel {{ color: {TEXT}; }}
+    QToolTip {{ background: {RAISED}; color: {TEXT}; border: 1px solid {EDGE_STRONG}; padding: 5px 8px; }}
+    QComboBox {{ background: {INSET}; border: 1px solid {EDGE}; border-radius: {RADIUS['s']}px; padding: 5px 10px; color: {TEXT}; }}
+    QComboBox::drop-down {{ width: 22px; border: none; }}
+    QComboBox QAbstractItemView {{ background: {PANEL}; color: {TEXT}; border: 1px solid {EDGE};
+        selection-background-color: rgba(109,141,255,0.25); selection-color: {TEXT}; }}
+    QCheckBox::indicator {{ width: 16px; height: 16px; border-radius: 4px;
+        border: 1px solid rgba(233,237,245,0.45); background: transparent; }}
+    QCheckBox::indicator:checked {{ background: {ACCENT}; border: 1px solid {ACCENT}; }}
+    QProgressBar {{ background: {CONTROL}; border: none; border-radius: 6px; height: 12px; color: {TEXT}; }}
+    QProgressBar::chunk {{ background: {ACCENT}; border-radius: 6px; }}
+    QTabWidget::pane {{ border: none; }}
+    QHeaderView::section {{ background: transparent; color: {DIM}; border: none;
+        border-bottom: 1px solid {EDGE}; padding: 6px 8px; }}
+    QScrollArea {{ background: transparent; }}
+    QScrollArea > QWidget > QWidget {{ background: transparent; }}
     """
 
 

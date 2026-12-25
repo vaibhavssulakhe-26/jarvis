@@ -22,7 +22,12 @@ def check(name, ok, detail=""):
 
 units = sorted((root / "systemd").glob("*.service")) + sorted((root / "systemd").glob("*.timer"))
 check("there are units to check", len(units) >= 2, str(units))
-tmp = Path(tempfile.mkdtemp(prefix="jarvis-systemd-"))
+try:
+    # systemd-analyze rejects very long paths (its own socket path is built from the directory), so the
+    # copies live in the short /tmp when that works and fall back to the default temp directory.
+    tmp = Path(tempfile.mkdtemp(prefix="jarvis-systemd-", dir="/tmp"))
+except OSError:
+    tmp = Path(tempfile.mkdtemp(prefix="jarvis-systemd-"))
 for unit in units:
     text = unit.read_text(encoding="utf-8")
     check(f"{unit.name} has no absolute home path", not re.search(r"/home/[a-z]", text), "use %h")

@@ -246,9 +246,25 @@ transcribes speech that came just before it. Use `WAKE_DEBUG=1` to see the score
 voice is listened to, and only a stop word ("stop", "quiet", "enough", "pause") is acted on. Anything written to traces, notes or the conversation log
 first has emails, phone numbers, long digit strings, keys and passwords masked (`jarvis/redact.py`).
 
-Keyboard shortcuts for the player: `python -m jarvis.actions.mpvctl --pause`, `--stop` and `--next`. In KDE System Settings, Shortcuts,
-Add New, Command or Script, use `/home/paradox/Documents/JARVIS/.venv/bin/python -m jarvis.actions.mpvctl --pause` (working folder: the repo),
-then pick a key for it. `--next` hands the request to the running Jarvis, so Jarvis must be running.
+Keyboard shortcuts for the player: `python -m jarvis.actions.mpvctl --pause`, `--stop` and `--next`. On KDE, bind them in System Settings, Shortcuts, Add New, Command or Script, with `/home/paradox/Documents/JARVIS/.venv/bin/python -m jarvis.actions.mpvctl --pause` (working folder: the repo), then pick a key. `--next` hands the request to the running Jarvis, so Jarvis must be running.
+
+### On Niri
+
+Niri is a Wayland compositor: it decides placement, so Jarvis asks it for things instead of moving its own windows.
+
+- Qt runs natively on Wayland (`QT_QPA_PLATFORM=wayland`), not XWayland, so the 1.25 scale, transparency and per-screen geometry are real.
+- The edge pill is a floating window pinned to the right edge. `jarvis/platform/linux.py` asks niri over its IPC (`niri msg -j windows`, `move-window-to-floating`, `move-floating-window`) and retries while the window is being mapped. No kdotool or KWin is involved.
+- The main window is floated at the size you set by a Niri window rule added to `~/.config/niri/config.kdl`:
+  ```
+  window-rule {
+      match title="^JARVIS Main$"
+      open-floating true
+  }
+  ```
+  Without it Niri tiles the window and resizes it to a column (that is the old "broken" look).
+- Window queries (`active_window`, `window_find`, close/activate) use the same IPC; screenshots use `grim` first, then spectacle/X11 tools, and locking uses `swaylock` on Niri (logind has no lock agent there). There is no Plasma-specific D-Bus call in the normal path.
+- Minimise has no Niri action, so "minimize the window" says it cannot rather than doing nothing; locking and window closing/activation do work.
+- If the pill ever appears as a tall tiled column, the niri IPC could not be reached (check `niri msg version` in the same session) or the window rule for the main window was removed; both are reported by the checks.
 
 ## Stack
 

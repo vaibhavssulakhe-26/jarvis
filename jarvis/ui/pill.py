@@ -7,6 +7,7 @@ from PyQt6.QtGui import QAction, QColor, QFont, QGuiApplication, QIcon, QKeySequ
 from PyQt6.QtWidgets import QFrame, QLabel, QMenu, QPushButton, QSystemTrayIcon, QToolButton, QVBoxLayout, QWidget
 
 from ..actions import events
+from .. import platform
 from ..core import config, state
 from ..voice import voices
 from . import design, status
@@ -39,7 +40,8 @@ def ring_data():
 
 
 def status_qss(colour):
-    return (f"QPushButton {{ border: none; background: transparent; padding: 0; font-size: 10px; color: {colour}; }}"
+    return (f"QPushButton {{ border: none; background: transparent; padding: 2px 0; font-size: 10px; font-weight: 600; color: {colour}; }}"
+            f"QPushButton:hover {{ background: rgba(233,237,245,0.06); border-radius: {design.RADIUS['s']}px; }}"
             f"QPushButton:focus {{ border: 2px solid {design.ACCENT}; border-radius: {design.RADIUS['s']}px; }}")
 
 
@@ -69,8 +71,8 @@ class Ring(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         box = QRectF(6, 3, 40, 40)
-        track = QColor("#282828")
-        p.setPen(QPen(track, 4))
+        track = QColor(design.CONTROL)
+        p.setPen(QPen(track, 3))
         p.drawEllipse(box)
         if d["capped"] and d["percent"] > 0:
             p.setPen(QPen(QColor(d["colour"]), 4, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
@@ -93,6 +95,7 @@ class Popover(QFrame):
 
     def __init__(self):
         super().__init__(None, Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowDoesNotAcceptFocus)
+        self.setWindowTitle("JARVIS reply")
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setMaximumWidth(340)
@@ -112,6 +115,29 @@ class Popover(QFrame):
         p.drawPixmap(0, 0, design.glass(self.width(), self.height(), design.RADIUS["m"]))
         p.end()
 
+    def _place_niri(self, beside):
+        """Niri composites windows: float the popover and put it just left of the pill."""
+        if not platform.niri_ok():
+            return
+
+        def place(attempt=0):
+            pos = getattr(beside, "_niri_pos", None)
+            if pos is None:
+                screen = QGuiApplication.primaryScreen()
+                if screen is not None:
+                    geo = screen.availableGeometry()
+                    pos = (geo.x() + geo.width() - beside.WIDTH - 12,
+                           geo.y() + max(0, (geo.height() - beside.HEIGHT) // 2))
+            if pos is not None:
+                x = pos[0] - self.width() - 8
+                y = pos[1] + max(0, (beside.HEIGHT - self.height()) // 2)
+                if platform.niri_place_widget(self, x, y, self.width(), self.height(), title="JARVIS reply"):
+                    return
+            if attempt < 20:
+                QTimer.singleShot(100, lambda: place(attempt + 1))
+
+        QTimer.singleShot(120, lambda: place(0))
+
     def say(self, text, beside):
         text = " ".join(str(text).split())
         if len(text) > POPOVER_CHARS:
@@ -123,6 +149,7 @@ class Popover(QFrame):
         self.label.setText(text)
         self.adjustSize()
         announce(self.label, text)
+        self._place_niri(beside)
         lo, hi = POPOVER_MS
         self.timer.start(max(lo, min(hi, 2500 + 45 * len(text))))
 
@@ -182,8 +209,8 @@ class Pill(QWidget):
         self.gear.setToolTip("Open the main window")
         self.gear.setAccessibleName("Open the main window")
         self.gear.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.gear.setStyleSheet(design.qss() + f"QToolButton {{ background: {design.CONTROL}; border: none; border-radius: 20px; font-size: 18px; padding: 0; }}"
-                                f"QToolButton:hover {{ background: #2c2c2c; }}"
+        self.gear.setStyleSheet(design.qss() + f"QToolButton {{ background: {design.SURFACE_2}; border: none; border-radius: 18px; font-size: 18px; padding: 0; }}"
+                                f"QToolButton:hover {{ background: #2b3446; }}"
                                 f"QToolButton:focus {{ border: 2px solid {design.ACCENT}; padding: 0; }}")
         self.gear.clicked.connect(self.open_glass)
         lay.addWidget(self.gear, 0, Qt.AlignmentFlag.AlignHCenter)
@@ -191,7 +218,8 @@ class Pill(QWidget):
 
     def paintEvent(self, ev):
         p = QPainter(self)
-        p.drawPixmap(0, 0, design.glass(self.width(), self.height(), 24, hot=False))
+        hot = self.state_key in ("listening", "thinking", "speaking")
+        p.drawPixmap(0, 0, design.pill_surface(self.width(), self.height(), 24, hot))
         p.end()
 
     # ---------- status ----------
@@ -294,11 +322,32 @@ class Pill(QWidget):
     def present(self):
         self.restore_position()
         self.show()
+        self._place_niri()
 
     def showEvent(self, ev):
         super().showEvent(ev)
         self.poll()
         self.refresh_rings()
+
+    def _place_niri(self):
+        """Niri composites windows, so the pill is a floating window pinned to the right edge instead of a tiled column."""
+        if not platform.niri_ok():
+            return
+        screen = QGuiApplication.primaryScreen()
+        if screen is None:
+            return
+        geo = screen.availableGeometry()
+        x = geo.x() + geo.width() - self.WIDTH - 12
+        y = geo.y() + max(0, (geo.height() - self.HEIGHT) // 2)
+        self._niri_pos = (x, y)
+
+        def place(attempt=0):
+            if platform.niri_place_widget(self, x, y, self.WIDTH, self.HEIGHT, title="JARVIS"):
+                return
+            if attempt < 25:
+                QTimer.singleShot(100, lambda: place(attempt + 1))
+
+        QTimer.singleShot(120, lambda: place(0))
 
     def bring_up(self):
         self.showNormal() if self.isMinimized() else self.show()

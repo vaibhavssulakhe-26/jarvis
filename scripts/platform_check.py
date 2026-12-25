@@ -94,7 +94,17 @@ cmds = [c[0] for c in rec.calls]
 check("linux clipboard uses wl-copy", (["wl-copy"], b"hello") in rec.calls)
 check("linux opens with xdg-open", ["xdg-open", "https://example.org"] in cmds)
 check("linux notifies with notify-send, critical when urgent", ["notify-send", "Jarvis", "hi"] in cmds and ["notify-send", "-u", "critical", "Reminder", "stand up"] in cmds)
-check("linux power and lock go through systemctl and loginctl", ["systemctl", "suspend"] in cmds and ["loginctl", "lock-session"] in cmds)
+check("linux power goes through systemctl", ["systemctl", "suspend"] in cmds)
+with with_backend(linux, rec):
+    rec.calls.clear()
+    with mock.patch.object(linux, "niri_ok", lambda: True), mock.patch.object(linux, "_have", lambda tool: True):
+        platform.lock_screen()
+check("linux lock uses swaylock on Niri", rec.calls[-1][0] == ["swaylock"], str(rec.calls[-1]))
+with with_backend(linux, rec):
+    rec.calls.clear()
+    with mock.patch.object(linux, "niri_ok", lambda: False):
+        platform.lock_screen()
+check("linux lock uses loginctl away from Niri", rec.calls[-1][0] == ["loginctl", "lock-session"], str(rec.calls[-1]))
 check("linux volume goes through wpctl", ["wpctl", "set-volume", "-l", "1.0", "@DEFAULT_AUDIO_SINK@", "0.40"] in cmds
       and ["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", "10%-"] in cmds and ["wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "0"] in cmds)
 check("linux media keys go through playerctl", ["playerctl", "pause"] in cmds)

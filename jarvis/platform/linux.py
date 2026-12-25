@@ -1,5 +1,6 @@
-"""The Linux backend (written for Fedora KDE on Wayland; X11 tools are fallbacks). Every command-line tool that only exists on Linux is
+"""The Linux backend (Fedora KDE and Niri on Wayland; X11 tools are fallbacks). Every command-line tool that only exists on Linux is
 called from this file and nowhere else."""
+import json
 import os
 import re
 import shutil
@@ -27,6 +28,112 @@ def _launch(cmd):
     if not _have(cmd[0]):
         raise ToolError(f"{cmd[0]} is not installed.")
     subprocess.Popen(cmd, start_new_session=True, **_QUIET)
+
+
+# ---------- Niri (Wayland compositor) ----------
+# Niri composites its own windows: a client cannot place itself, so a window asks to be floating and then
+# moves itself through niri's IPC. The window list, the focused window and the floating position all come
+# from there, which replaces the KWin/kdotool path on this system.
+_NIRI = {"checked": False, "ok": False}
+
+
+def niri_ok():
+    """True inside Niri with the niri command available (its IPC client)."""
+    if not _NIRI["checked"]:
+        desktop = os.environ.get("XDG_CURRENT_DESKTOP", "").lower()
+        _NIRI["ok"] = "niri" in desktop and shutil.which("niri") is not None
+        _NIRI["checked"] = True
+    return _NIRI["ok"]
+
+
+def _niri(*args, timeout=3):
+    try:
+        r = subprocess.run(["niri", *args], capture_output=True, text=True, timeout=timeout,
+                           encoding="utf-8", errors="replace")
+        return r.returncode, r.stdout, r.stderr
+    except (OSError, subprocess.SubprocessError):
+        return 1, "", ""
+
+
+def _niri_json(*args):
+    code, out, _ = _niri("msg", "-j", *args)
+    if code != 0:
+        return None
+    try:
+        return json.loads(out)
+    except ValueError:
+        return None
+
+
+def _niri_action(*args):
+    return _niri("msg", "action", *args)[0] == 0
+
+
+def niri_windows():
+    """Every window niri knows: id, pid, app_id, title, floating and its layout."""
+    data = _niri_json("windows")
+    return data if isinstance(data, list) else []
+
+
+def niri_focused():
+    """The focused window as niri reports it, or None."""
+    data = _niri_json("focused-window")
+    return data if isinstance(data, dict) else None
+
+
+def niri_own_window(width=None, height=None, title=None):
+    """This process's window: by exact size and/or by title (a tiled window keeps its title, not its size)."""
+    me = os.getpid()
+    windows = niri_windows()
+
+    def matches(w):
+        if w.get("pid") != me:
+            return False
+        if title is not None and (w.get("title") or "") != title:
+            return False
+        if width is None:
+            return True
+        size = (w.get("layout") or {}).get("window_size") or []
+        return len(size) == 2 and int(size[0]) == width and int(size[1]) == height
+
+    for w in windows:
+        if matches(w):
+            return w
+    if title is not None:
+        # Niri may have resized a tiled window before we got there; the title is the stable handle.
+        for w in windows:
+            if w.get("pid") == me and (w.get("title") or "") == title:
+                return w
+    return None
+
+
+def _niri_move_to(window_id, x, y):
+    """Put a floating window's top-left at logical (x, y).
+
+    Niri's move action takes absolute coordinates (not deltas), and its floating origin sits 48px below
+    the logical top, so the y is sent 48px above the target.
+    """
+    return _niri_action("move-floating-window", "--id", str(window_id), "-x", str(int(x)), "-y", str(int(y) - 48))
+
+
+def niri_place_widget(widget, x, y, width=None, height=None, title=None):
+    """Make a window of this process floating and put it at (x, y); False when Niri cannot do it (yet)."""
+    if not niri_ok():
+        return False
+    w = niri_own_window(width, height, title)
+    if w is None:
+        return False
+    if not w.get("is_floating"):
+        if not _niri_action("move-window-to-floating", "--id", str(w["id"])):
+            return False
+        w = niri_own_window(width, height, title) or w
+    if width is not None and height is not None:
+        # A tiled window was resized to fill its column; go back to the size the widget asked for.
+        try:
+            widget.resize(width, height)
+        except RuntimeError:
+            pass
+    return _niri_move_to(w["id"], x, y)
 
 
 # ---------- folders ----------
@@ -91,21 +198,34 @@ def open_target(target):
 
 def capture_screen(path):
     path = Path(path)
-    # scrot and gnome-screenshot only work on X11 or GNOME, so they are fallbacks behind spectacle
-    for cmd in (["spectacle", "-b", "-n", "-f", "-o", str(path)], ["grim", str(path)],
-                ["gnome-screenshot", "-f", str(path)], ["scrot", "-o", str(path)]):
-        if _have(cmd[0]):
-            break
-    else:
-        raise ToolError("I need spectacle to take a screenshot.")
-    subprocess.run(cmd, timeout=15, **_QUIET)
-    if not path.exists():
-        time.sleep(1.5)
-    if not path.exists():
-        raise ToolError("I could not save the screenshot.")
+    # grim is the Wayland screenshot tool; spectacle is the KDE one and the X11 tools come last.
+    # Each candidate is accepted only if it really wrote a non-empty file, so a tool that exists but
+    # fails on this compositor does not block the next one.
+    order = []
+    if niri_ok() or os.environ.get("WAYLAND_DISPLAY"):
+        order.append(["grim", str(path)])
+    order += [["spectacle", "-b", "-n", "-f", "-o", str(path)], ["gnome-screenshot", "-f", str(path)],
+              ["scrot", "-o", str(path)]]
+    last = "none"
+    for cmd in order:
+        if not _have(cmd[0]):
+            continue
+        try:
+            path.unlink()
+        except OSError:
+            pass
+        try:
+            subprocess.run(cmd, timeout=15, **_QUIET)
+        except (subprocess.SubprocessError, OSError):
+            last = cmd[0]
+            continue
+        if path.exists() and path.stat().st_size > 0:
+            return
+        last = cmd[0]
+    raise ToolError(f"I could not take a screenshot (last try: {last}).")
 
 
-# ---------- windows (kdotool, or a KWin script) ----------
+# ---------- windows (niri IPC, kdotool, or a KWin script) ----------
 KWIN_SCRIPT = ('var w = workspace.activeWindow;\n'
                'print("JARVIS_ACTIVE\\t" + (w ? w.resourceClass : "") + "\\t" + (w ? w.caption : ""));\n')
 _win = {"t": 0.0, "value": None, "method": None, "warned": False}
@@ -152,6 +272,8 @@ def _kwin_active():
 
 
 def windows_ok():
+    if niri_ok():
+        return True
     return _win["method"] != "none"
 
 
@@ -162,18 +284,24 @@ def active_window(max_age=2.0):
     if time.time() - _win["t"] < max_age:
         return _win["value"]
     value = None
-    for name, fn in (("kdotool", _kdotool_active), ("kwin", _kwin_active)):
-        if _win["method"] not in (None, name):
-            continue
-        try:
-            value = fn()
-        except (subprocess.SubprocessError, OSError):
-            value = None
-        if value:
-            _win["method"] = name
-            break
-        if _win["method"] == name:
-            break
+    if _win["method"] in (None, "niri") and niri_ok():
+        win = niri_focused()
+        if win:
+            value = (win.get("app_id") or "", win.get("title") or "")
+        _win["method"] = "niri"
+    if value is None and _win["method"] in (None, "kdotool", "kwin"):
+        for name, fn in (("kdotool", _kdotool_active), ("kwin", _kwin_active)):
+            if _win["method"] not in (None, name):
+                continue
+            try:
+                value = fn()
+            except (subprocess.SubprocessError, OSError):
+                value = None
+            if value:
+                _win["method"] = name
+                break
+            if _win["method"] == name:
+                break
     if value is None and _win["method"] is None:
         _win["method"] = "none"
         if not _win["warned"]:
@@ -194,6 +322,17 @@ def _kd(*args):
 
 def window_find(patterns):
     """Window ids whose class matches any pattern. Titles are not searched, so a page that mentions an app does not match."""
+    if niri_ok():
+        ids = []
+        for w in niri_windows():
+            hay = f"{w.get('app_id', '')} {w.get('title', '')}".lower()
+            for pat in patterns:
+                p = str(pat).lower()
+                if p in hay or hay.startswith(p):
+                    if str(w.get("id")) not in ids:
+                        ids.append(str(w.get("id")))
+                    break
+        return ids
     ids = []
     for pat in patterns:
         for wid in _kd("search", "--class", "--classname", pat).split():
@@ -203,19 +342,33 @@ def window_find(patterns):
 
 
 def window_close(ids):
+    if niri_ok():
+        for wid in ids:
+            _niri_action("close-window", "--id", str(wid))
+        return
     for wid in ids:
         _kd("windowclose", wid)
 
 
 def window_activate(wid):
+    if niri_ok():
+        _niri_action("focus-window", "--id", str(wid))
+        return
     _kd("windowactivate", wid)
 
 
 def close_active():
+    if niri_ok():
+        _niri_action("close-window")
+        return
     _kd("getactivewindow", "windowclose")
 
 
 def minimise_active():
+    if niri_ok():
+        if _niri_action("window-minimize"):
+            return
+        raise ToolError("I cannot minimise windows on Niri.")
     if not _have("kdotool"):
         raise ToolError("I need kdotool to minimise windows.")
     _kd("getactivewindow", "windowminimize")
@@ -257,6 +410,11 @@ def inhibit_notifications(on):
 
 
 def lock_screen():
+    # Niri has no logind lock agent of its own; swaylock (the same binary the Super+Alt+L binding uses) is the
+    # reliable lock there. Other compositors keep loginctl.
+    if niri_ok() and _have("swaylock"):
+        _launch(["swaylock"])
+        return
     _launch(["loginctl", "lock-session"])
 
 

@@ -22,7 +22,7 @@ while read -r name flag; do
     echo "skip  $name (Linux only, skipped on $os)"
     continue
   fi
-  iso="$(mktemp -d "${TMPDIR:-/tmp}/jarvis-iso-$name.XXXXXX")"
+  iso="$(mktemp -d "/tmp/jarvis-iso-$name.XXXXXX")"
   mkdir -p -m 700 "$iso/run" "$iso/data" "$iso/notes" "$iso/work"
   extra=""
   [ "$name" = "core_check" ] && extra="--scratch"

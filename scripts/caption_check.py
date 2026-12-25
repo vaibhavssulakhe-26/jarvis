@@ -17,6 +17,7 @@ from PyQt6.QtWidgets import QApplication  # noqa: E402
 
 from jarvis.actions import events  # noqa: E402
 from jarvis.ui import captions as bar_mod  # noqa: E402
+from jarvis.ui import design  # noqa: E402
 from jarvis.voice import captions  # noqa: E402
 
 app = QApplication([])
@@ -100,7 +101,9 @@ t0 = bar.started
 check("before the first word nothing is spoken yet", bar.position(t0 - 0.1) == -1)
 check("the position follows the clock", [bar.position(t0 + s) for s in (0.2, 1.2, 2.2, 3.5)] == [0, 1, 2, 3])
 html = bar.render(1)
-check("spoken words are bright and the rest dim", html.index("One") < html.index("two") and html.count("#f5f5f5") == 2 and html.count("#a8a8a8") == 2, html)
+bright = "#" + design.TEXT.lstrip("#")
+dim = "#" + design.DIM.lstrip("#")
+check("spoken words are bright and the rest dim", html.index("One") < html.index("two") and html.count(bright) == 2 and html.count(dim) == 2, html)
 bar.words = [("a<b>", 0, 1)]
 check("words are escaped", "&lt;b&gt;" in bar.render(0))
 bar.clear()
